@@ -22,6 +22,7 @@ async def run_knowledge_release_pipeline(
     session.add(run)
     await session.commit()
     await session.refresh(run)
+    run_id = run.id
     started = perf_counter()
     stages: list[dict] = []
     try:
@@ -29,7 +30,7 @@ async def run_knowledge_release_pipeline(
         stage_started = perf_counter()
         release = await control.build_draft(version)
         stages.append(_stage("ingest", "succeeded", stage_started, release_id=release.id))
-        run = await session.get(DataPipelineRun, run.id)
+        run = await session.get(DataPipelineRun, run_id)
         if run is None:
             raise RuntimeError("Orchestration run disappeared.")
         run.input_count = release.document_count
@@ -47,12 +48,12 @@ async def run_knowledge_release_pipeline(
                 "evaluation_run_id": decision.evaluation_run_id,
                 "failures": decision.failures,
             })
-            run = await session.get(DataPipelineRun, run.id)
+            run = await session.get(DataPipelineRun, run_id)
             if run is None:
                 raise RuntimeError("Orchestration run disappeared.")
             if not decision.passed:
                 run.status = "blocked"
-                run.finished_at = datetime.now(UTC)
+                run.finished_at = datetime.now(UTC).replace(tzinfo=None)
                 run.metrics_json = _metrics(started, stages, release.id)
                 await session.commit()
                 return run
@@ -64,23 +65,23 @@ async def run_knowledge_release_pipeline(
                 "duration_ms": outcome.timings_ms["publish"],
                 "release_id": release.id,
             })
-            run = await session.get(DataPipelineRun, run.id)
+            run = await session.get(DataPipelineRun, run_id)
             if run is None:
                 raise RuntimeError("Orchestration run disappeared.")
 
         run.status = "succeeded"
-        run.finished_at = datetime.now(UTC)
+        run.finished_at = datetime.now(UTC).replace(tzinfo=None)
         run.metrics_json = _metrics(started, stages, release.id)
         await session.commit()
         await session.refresh(run)
         return run
     except Exception as exc:
         await session.rollback()
-        persisted = await session.get(DataPipelineRun, run.id)
+        persisted = await session.get(DataPipelineRun, run_id)
         if persisted is not None:
             persisted.status = "failed"
             persisted.error_message = str(exc)[:1000]
-            persisted.finished_at = datetime.now(UTC)
+            persisted.finished_at = datetime.now(UTC).replace(tzinfo=None)
             persisted.metrics_json = _metrics(started, stages, None)
             await session.commit()
         raise

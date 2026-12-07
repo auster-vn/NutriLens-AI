@@ -32,7 +32,8 @@ def test_approved_admin_document_can_ground_an_answer():
     document = KnowledgeDocument(
         filename="custom_fiber.md",
         title="Custom fiber guidance",
-        metadata={"domains": ["fiber", "nutrition"], "source_url": "https://example.com/fiber"},
+        metadata={"domains": ["fiber", "nutrition"], "source_url": "https://example.com/fiber",
+                  "status": "approved", "effective_from": "2020-01-01", "expires_at": "2099-01-01"},
         body="Chất xơ hòa tan hỗ trợ cảm giác no và là một phần của chế độ ăn cân bằng.",
     )
 

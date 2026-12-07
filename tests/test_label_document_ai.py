@@ -18,9 +18,25 @@ def _document(words: list[OcrWord], provider: str = "tesseract") -> OcrDocument:
     return OcrDocument("", words, 0.9, provider, 900, 500)
 
 
+def test_tesseract_line_numbers_restart_in_each_paragraph(monkeypatch):
+    import pytesseract
+    from app.products.label_ocr.providers import TesseractProvider
+
+    # TSV line 1 of the second paragraph is a nutrient row below the basis heading.
+    words = ["Nutrition", "per", "100", "ml", "Sugars", "6", "g"]
+    monkeypatch.setattr(pytesseract, "image_to_data", lambda *args, **kwargs: {
+        "text": words, "conf": [95] * 7, "block_num": [1] * 7, "line_num": [1] * 7,
+        "par_num": [1] * 4 + [2] * 3, "left": [0, 100, 140, 195, 0, 140, 195],
+        "top": [0] * 4 + [50] * 3, "width": [40] * 7, "height": [20] * 7,
+    })
+    document = TesseractProvider().recognize(Image.new("RGB", (250, 90)), "enhanced")
+    reconciled, agreement = reconcile_documents([document])
+    assert parse_document(reconciled, agreement).nutriments == {"sugars_100ml": 6}
+
+
 def test_bbox_nutrition_parser_pairs_value_with_adjacent_unit():
     words = [
-        OcrWord("Nutrition", 0.95, (10, 10, 100, 30), "tesseract", 1, 1),
+        OcrWord("Nutrition 100g", 0.95, (10, 10, 100, 30), "tesseract", 1, 1),
         OcrWord("Sodium", 0.94, (10, 60, 90, 82), "tesseract", 1, 2),
         OcrWord("75", 0.91, (400, 60, 430, 82), "tesseract", 1, 2),
         OcrWord("mg", 0.93, (438, 60, 470, 82), "tesseract", 1, 2),
@@ -30,7 +46,7 @@ def test_bbox_nutrition_parser_pairs_value_with_adjacent_unit():
 
     assert result.nutriments["sodium_100g"] == 0.075
     assert result.fields["sodium_100g"]["source_bbox"] == (400, 60, 430, 82)
-    assert result.fields["sodium_100g"]["parser"] == "bbox-nutrition-v2"
+    assert result.fields["sodium_100g"]["parser"] == "bbox-nutrition-v3"
 
 
 def test_bbox_nutrition_parser_selects_per_100g_column_over_serving_and_dv():

@@ -1,0 +1,36 @@
+name: Staging analytics
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "15 18 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-analytics
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: vars.STAGING_ANALYTICS_ENABLED == 'true'
+    environment: staging
+    runs-on: ubuntu-latest
+    env:
+      PGHOST: ${{ vars.PGHOST }}
+      PGPORT: ${{ vars.PGPORT || '5432' }}
+      PGDATABASE: ${{ vars.PGDATABASE }}
+      PGUSER: ${{ secrets.PGUSER }}
+      DBT_ENV_SECRET_PGPASSWORD: ${{ secrets.PGPASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install 'dbt-postgres>=1.9,<2'
+      - run: dbt build --project-dir analytics --profiles-dir analytics
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: staging-quality-${{ github.run_id }}
+          path: analytics/target/run_results.json

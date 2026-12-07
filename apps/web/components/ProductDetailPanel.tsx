@@ -5,15 +5,12 @@ import Link from "next/link";
 import { Heart, PackagePlus, MessageSquare, GitCompare, CheckCircle } from "lucide-react";
 import {
   apiFetch,
-  defaultProfile,
   toUserMessage,
-  type Product,
-  type ProductScore,
   type ProductWithScore,
 } from "@/lib/api";
 import { ProductSummary } from "./ProductSummary";
 
-export function ProductDetailPanel({ barcode }: { barcode: string }) {
+export function ProductDetailPanel({ barcode, version }: { barcode: string; version?: string }) {
   const [data, setData] = useState<ProductWithScore | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
@@ -55,27 +52,18 @@ export function ProductDetailPanel({ barcode }: { barcode: string }) {
   }
 
   useEffect(() => {
+    let active = true;
     async function load() {
       try {
-        const product = await apiFetch<Product>(`/api/products/${barcode}`);
-        const score = await apiFetch<ProductScore>("/api/products/score", {
-          method: "POST",
-          body: JSON.stringify({
-            nutriments: product.nutriments,
-            allergens: product.allergens,
-            additives: product.additives,
-            nutriscore: product.nutriscore,
-            ingredients_text: product.ingredients_text,
-            user_profile: defaultProfile,
-          }),
-        });
-        setData({ product, score });
+        const summary = await apiFetch<ProductWithScore>(`/api/products/${barcode}/summary${version ? "?version=" + encodeURIComponent(version) : ""}`);
+        if (active) setData(summary);
       } catch (err) {
-        setError(toUserMessage(err, "Không thể tra cứu sản phẩm."));
+        if (active) setError(toUserMessage(err, "Không thể tra cứu sản phẩm."));
       }
     }
     void load();
-  }, [barcode]);
+    return () => { active = false; };
+  }, [barcode, version]);
 
   return (
     <div className="page animate-slide-up">
@@ -119,11 +107,11 @@ export function ProductDetailPanel({ barcode }: { barcode: string }) {
           <Heart size={15} />
           Lưu yêu thích
         </button>
-        <Link className="button secondary" href={`/compare?barcode=${barcode}`}>
+        <Link className="button secondary" href={`/compare?barcode=${barcode}${data?.product.version_id ? "&version=" + data.product.version_id : ""}`}>
           <GitCompare size={15} />
           So sánh
         </Link>
-        <Link className="button secondary" href={`/chat?barcode=${barcode}`}>
+        <Link className="button secondary" href={`/chat?barcode=${barcode}${data?.product.version_id ? "&version=" + data.product.version_id : ""}`}>
           <MessageSquare size={15} />
           Hỏi AI
         </Link>

@@ -1,3 +1,5 @@
+from typing import Annotated
+
 from pydantic import BaseModel, Field
 
 
@@ -32,12 +34,17 @@ class TdeeResult(BaseModel):
 
 
 class ProductOut(BaseModel):
+    version_id: str | None = None
+    verified_at: str | None = None
+    stale: bool = False
+    label_fields: dict = Field(default_factory=dict)
     barcode: str
     name: str | None = None
     brand: str | None = None
     categories: list[str] = Field(default_factory=list)
     ingredients_text: str | None = None
     allergens: list[str] = Field(default_factory=list)
+    traces: list[str] = Field(default_factory=list)
     additives: list[str] = Field(default_factory=list)
     nutriments: dict = Field(default_factory=dict)
     nutriscore: str | None = None
@@ -56,6 +63,7 @@ class ProductScanRequest(BaseModel):
 class ProductScoreRequest(BaseModel):
     nutriments: dict = Field(default_factory=dict)
     allergens: list[str] = Field(default_factory=list)
+    traces: list[str] = Field(default_factory=list)
     additives: list[str] = Field(default_factory=list)
     nutriscore: str | None = None
     ingredients_text: str | None = None
@@ -84,6 +92,7 @@ class LabelExtractionOut(BaseModel):
     raw_text: str
     ingredients_text: str | None = None
     allergens: list[str] = Field(default_factory=list)
+    traces: list[str] = Field(default_factory=list)
     additives: list[str] = Field(default_factory=list)
     nutriments: dict = Field(default_factory=dict)
     confidence: float
@@ -98,18 +107,28 @@ class LabelExtractionOut(BaseModel):
     ingredient_entities: list[dict] = Field(default_factory=list)
 
 
+NUTRIENT_KEY = r"^(energy-kcal|proteins|carbohydrates|sugars|fat|saturated-fat|fiber|sodium|salt)_100(g|ml)$"
+
+
 class LabelExtractionConfirmRequest(BaseModel):
+    consent_evaluation: bool = False
     name: str = Field(min_length=1, max_length=255)
     brand: str | None = Field(default=None, max_length=255)
     ingredients_text: str | None = Field(default=None, max_length=10000)
     allergens: list[str] = Field(default_factory=list)
+    traces: list[str] | None = None
     additives: list[str] = Field(default_factory=list)
-    nutriments: dict = Field(default_factory=dict)
+    nutriments: dict[
+        Annotated[str, Field(pattern=NUTRIENT_KEY)],
+        Annotated[float, Field(ge=0, allow_inf_nan=False)],
+    ] = Field(default_factory=dict)
 
 
 class ProductCompareRequest(BaseModel):
     barcode_a: str
     barcode_b: str
+    version_a: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
+    version_b: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
     user_profile: UserProfileInput = Field(default_factory=UserProfileInput)
 
 
@@ -118,3 +137,9 @@ class ProductCompareOut(BaseModel):
     product_b: ProductWithScore
     recommendation: str
     dimensions: list[dict]
+
+
+class LabelReview(BaseModel):
+    approve: bool
+    current_version: str | None = Field(max_length=64)
+    reason: str = Field(min_length=1, max_length=500)

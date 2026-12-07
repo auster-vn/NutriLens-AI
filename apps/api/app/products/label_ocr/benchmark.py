@@ -3,17 +3,18 @@ from __future__ import annotations
 import asyncio
 import json
 from hashlib import sha256
+from math import isclose
 from pathlib import Path
 
 from app.core.config import get_settings
 from app.core.models import LabelOcrEvaluationRun, ProductLabelExtraction
-from app.products.label_extraction import parse_label_text
+from app.products.label_extraction import LabelImageError, OcrUnavailableError, extract_label, parse_label_text
 from app.products.label_ocr.preprocessing import preprocess_image
 from app.products.label_ocr.providers import PaddleOcrProvider, TesseractProvider
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-DEFAULT_DATASET = Path(__file__).resolve().parents[5] / "data" / "benchmarks" / "label_ocr_v1.json"
+DEFAULT_DATASET = Path(__file__).resolve().parents[5] / "data" / "benchmarks" / "label_ocr_v2.json"
 
 
 def load_benchmark(path: Path = DEFAULT_DATASET) -> tuple[dict, str]:
@@ -33,15 +34,50 @@ async def evaluate_label_pipeline(session: AsyncSession, path: Path = DEFAULT_DA
     for case in dataset["cases"]:
         result = _evaluate_case(case)
         result["runtime_ocr"] = await _evaluate_runtime_providers(case, path.parent)
+        if case.get("image_path"):
+            result["image_pipeline"] = await _evaluate_image(case, path.parent)
         case_results.append(result)
     confirmed = list(
         (
-            await session.execute(select(ProductLabelExtraction).where(ProductLabelExtraction.status == "confirmed"))
+            await session.execute(select(ProductLabelExtraction).where(ProductLabelExtraction.status == "approved"))
         ).scalars()
     )
-    case_results.extend(_evaluate_confirmed_extraction(extraction) for extraction in confirmed)
+    seen = set()
+    manifest = []
+    for extraction in sorted(confirmed, key=lambda e: (e.barcode, e.image_sha256, e.id)):
+        data = extraction.extracted_json or {}
+        if not data.get("confirmation_request", {}).get("consent_evaluation") or extraction.image_sha256 in seen:
+            continue
+        seen.add(extraction.image_sha256)
+        manifest.append(
+            [
+                extraction.barcode,
+                extraction.image_sha256,
+                extraction.extractor_version,
+                data.get("confirmed"),
+                data.get("nutriments"),
+                data.get("allergens"),
+            ]
+        )
+        case_results.append(_evaluate_confirmed_extraction(extraction))
+    if manifest:
+        dataset_hash = sha256((dataset_hash + json.dumps(manifest, sort_keys=True)).encode()).hexdigest()
     metrics = _aggregate(case_results)
     metrics["runtime_provider_cer"] = _aggregate_runtime_cer(case_results)
+    images = [row["image_pipeline"] for row in case_results if "image_pipeline" in row]
+    correct = sum(row["correct_count"] for row in images)
+    expected = sum(row["expected_count"] for row in images)
+    metrics["image_pipeline"] = {
+        "image_count": len(images),
+        "succeeded": sum(row["status"] == "succeeded" for row in images),
+        "unavailable": sum(row["status"] == "unavailable" for row in images),
+        "failed": sum(row["status"] == "failed" for row in images),
+        "fields_correct": correct,
+        "fields_expected": expected,
+        "field_accuracy": round(correct / expected, 4) if expected else None,
+        "unexpected_normalizations": sum(len(row["unexpected_normalizations"]) for row in images),
+        "missed_allergens": sum(len(row["missed_allergens"]) for row in images),
+    }
     settings = get_settings()
     readiness = {
         "layoutlm_or_ner_ready": len(case_results) >= settings.label_ocr_benchmark_min_cases_for_layoutlm
@@ -71,62 +107,80 @@ def _evaluate_case(case: dict) -> dict:
         provider: _cer(case["ground_truth_text"], hypothesis)
         for provider, hypothesis in case.get("ocr_text_by_provider", {}).items()
     }
-    best_provider = min(provider_cer, key=provider_cer.get) if provider_cer else "ground_truth"
-    text = case.get("ocr_text_by_provider", {}).get(best_provider, case["ground_truth_text"])
-    parsed = parse_label_text(_restore_lines(text))
-    expected = case["expected"]
-    expected_fields = set(expected.get("nutriments", {}))
-    actual_fields = set(parsed.nutriments)
-    true_fields = expected_fields & actual_fields
-    precision = len(true_fields) / max(1, len(actual_fields))
-    recall = len(true_fields) / max(1, len(expected_fields))
-    field_f1 = 2 * precision * recall / max(1e-9, precision + recall)
-    numeric_matches = [
-        abs(parsed.nutriments[key] - expected["nutriments"][key]) <= max(0.01, abs(expected["nutriments"][key]) * 0.02)
-        for key in true_fields
-    ]
-    expected_allergens = set(expected.get("allergens", []))
-    allergen_recall = (
-        len(expected_allergens & set(parsed.allergens)) / len(expected_allergens) if expected_allergens else None
-    )
+    text = case["ground_truth_text"]
+    parsed = parse_label_text(text if "\n" in text else _restore_lines(text))
     return {
         "id": case["id"],
         "language": case["language"],
         "difficulty": case["difficulty"],
         "provider_cer": provider_cer,
-        "best_provider": best_provider,
-        "field_precision": round(precision, 4),
-        "field_recall": round(recall, 4),
-        "field_f1": round(field_f1, 4),
-        "numeric_accuracy": round(sum(numeric_matches) / max(1, len(numeric_matches)), 4),
-        "allergen_recall": round(allergen_recall, 4) if allergen_recall is not None else None,
-        "expected_fields": sorted(expected_fields),
-        "actual_fields": sorted(actual_fields),
+        "best_provider": "reference_transcript",
+        **_field_scores(case["expected"], parsed.nutriments, parsed.fields, parsed.allergens),
+    }
+
+
+def _field_scores(expected: dict, nutrients: dict, fields: dict, allergens: list[str]) -> dict:
+    reference = expected.get("nutriments", {})
+    observations = expected.get("observations", {})
+    expected_keys = set(observations or reference)
+    actual_keys = {key for key in fields if key.endswith(("_100g", "_100ml"))} if observations else set(nutrients)
+    shared = expected_keys & actual_keys
+    correct = 0
+    for key in shared:
+        target_value = reference.get(key)
+        predicted = nutrients.get(key)
+        if target_value is None:
+            value_correct = predicted is None
+        else:
+            value_correct = _is_number(predicted) and isclose(
+                float(predicted), float(target_value), rel_tol=0.005, abs_tol=0.0001
+            )
+        observed = fields.get(key, {})
+        matches_observation = all(
+            str(observed.get(attr)).casefold().replace(",", ".") == str(value).casefold().replace(",", ".")
+            for attr, value in observations.get(key, {}).items()
+            if attr != "serving_size"
+        )
+        if "serving_size" in observations.get(key, {}):
+            matches_observation &= observed.get("serving_size") == observations[key]["serving_size"]
+        correct += value_correct and matches_observation
+    expected_allergens = set(expected.get("allergens", []))
+    missed = expected_allergens - set(allergens)
+    return {
+        "field_precision": round(len(shared) / max(1, len(actual_keys)), 4),
+        "field_recall": round(len(shared) / max(1, len(expected_keys)), 4),
+        "field_f1": round(2 * len(shared) / max(1, len(actual_keys) + len(expected_keys)), 4),
+        "numeric_accuracy": round(correct / max(1, len(expected_keys)), 4),
+        "correct_count": correct,
+        "expected_count": len(expected_keys),
+        "expected_fields": sorted(expected_keys),
+        "actual_fields": sorted(actual_keys),
+        "unexpected_normalizations": sorted(set(nutrients) - set(reference)),
+        "missed_allergens": sorted(missed),
+        "allergen_recall": round(1 - len(missed) / len(expected_allergens), 4) if expected_allergens else None,
+    }
+
+
+async def _evaluate_image(case: dict, directory: Path) -> dict:
+    try:
+        document, parsed = await extract_label((directory / case["image_path"]).read_bytes())
+    except (OcrUnavailableError, LabelImageError, RuntimeError, ValueError, TimeoutError) as exc:
+        return {
+            "status": "unavailable" if isinstance(exc, OcrUnavailableError) else "failed",
+            "error": str(exc),
+            **_field_scores(case["expected"], {}, {}, []),
+        }
+    return {
+        "status": "succeeded",
+        "provider": document.provider,
+        "cer": _cer(case["ground_truth_text"], document.text),
+        "provider_runs": document.provider_runs,
+        **_field_scores(case["expected"], parsed.nutriments, parsed.fields, parsed.allergens),
     }
 
 
 def _evaluate_confirmed_extraction(extraction: ProductLabelExtraction) -> dict:
     predicted = extraction.extracted_json or {}
-    confirmed = predicted.get("confirmed") or {}
-    expected_nutriments = confirmed.get("nutriments") or {}
-    actual_nutriments = predicted.get("nutriments") or {}
-    expected_fields, actual_fields = set(expected_nutriments), set(actual_nutriments)
-    true_fields = expected_fields & actual_fields
-    precision = len(true_fields) / max(1, len(actual_fields))
-    recall = len(true_fields) / max(1, len(expected_fields))
-    field_f1 = 2 * precision * recall / max(1e-9, precision + recall)
-    numeric_matches = [
-        abs(float(actual_nutriments[key]) - float(expected_nutriments[key]))
-        <= max(0.01, abs(float(expected_nutriments[key])) * 0.02)
-        for key in true_fields
-        if _is_number(actual_nutriments[key]) and _is_number(expected_nutriments[key])
-    ]
-    expected_allergens = set(confirmed.get("allergens") or [])
-    allergen_recall = (
-        len(expected_allergens & set(predicted.get("allergens") or [])) / len(expected_allergens)
-        if expected_allergens
-        else None
-    )
     return {
         "id": f"confirmed-{extraction.id}",
         "language": "unknown",
@@ -134,13 +188,12 @@ def _evaluate_confirmed_extraction(extraction: ProductLabelExtraction) -> dict:
         "provider_cer": {},
         "runtime_ocr": {},
         "best_provider": extraction.ocr_provider,
-        "field_precision": round(precision, 4),
-        "field_recall": round(recall, 4),
-        "field_f1": round(field_f1, 4),
-        "numeric_accuracy": round(sum(numeric_matches) / max(1, len(numeric_matches)), 4),
-        "allergen_recall": round(allergen_recall, 4) if allergen_recall is not None else None,
-        "expected_fields": sorted(expected_fields),
-        "actual_fields": sorted(actual_fields),
+        **_field_scores(
+            predicted.get("confirmed") or {},
+            predicted.get("nutriments") or {},
+            predicted.get("fields") or {},
+            predicted.get("allergens") or [],
+        ),
     }
 
 
@@ -175,7 +228,10 @@ async def _evaluate_runtime_providers(case: dict, dataset_directory: Path) -> di
     if not image_path:
         return {}
     image_bytes = (dataset_directory / image_path).read_bytes()
-    preprocessed = preprocess_image(image_bytes)
+    try:
+        preprocessed = preprocess_image(image_bytes)
+    except (LabelImageError, ValueError) as exc:
+        return {p.name: {"status": "failed", "error": str(exc)} for p in (TesseractProvider(), PaddleOcrProvider())}
     image = preprocessed.variants["enhanced"]
     results = {}
     for provider in (TesseractProvider(), PaddleOcrProvider()):

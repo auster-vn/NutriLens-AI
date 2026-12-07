@@ -3,14 +3,16 @@ import type { ProductWithScore } from "@/lib/api";
 import { NutritionChart } from "./NutritionChart";
 import { AlertTriangle, CheckCircle, ShieldAlert, Info } from "lucide-react";
 
-const nutritionKeys: [string, string, string][] = [
+const massNutritionKeys: [string, string, string][] = [
   ["energy-kcal_100g",    "Calo",         "kcal"],
   ["sugars_100g",         "Đường",         "g"],
-  ["sodium_100g",         "Natri",         "mg"],
+  ["sodium_100g",         "Natri",         "g"],
   ["salt_100g",           "Muối",          "g"],
   ["saturated-fat_100g",  "Béo bão hòa",   "g"],
   ["proteins_100g",       "Protein",       "g"],
   ["fiber_100g",          "Chất xơ",       "g"],
+  ["fat_100g",            "Chất béo",      "g"],
+  ["carbohydrates_100g",  "Carbohydrate",  "g"],
 ];
 
 const riskColors: Record<string, string> = {
@@ -39,12 +41,18 @@ function scoreClass(score: number) {
 
 export function ProductSummary({ data }: { data: ProductWithScore }) {
   const { product, score } = data;
+  const allKeys = Object.keys({ ...product.label_fields, ...product.nutriments });
+  const bases = ["100g", "100ml"].filter((suffix) => allKeys.some((key) => key.endsWith("_" + suffix)));
+  const nutritionKeys = (bases.length ? bases : ["100g"]).flatMap((base) => massNutritionKeys.map(([key, label, unit]) => {
+    const denominator = base === "100ml" ? "100 ml" : "100 g";
+    return [key.replace("100g", base), label, unit + "/" + denominator];
+  }));
   const chartData = nutritionKeys.map(([key, label]) => ({
-    label,
+    label: bases.length > 1 ? label + " (" + key.split("_").at(-1) + ")" : label,
     value:
       typeof product.nutriments[key] === "number"
         ? (product.nutriments[key] as number)
-        : Number(product.nutriments[key] ?? 0),
+        : product.nutriments[key] == null ? null : Number(product.nutriments[key]),
   }));
 
   const riskColor = riskColors[score.risk_level] ?? "var(--muted)";
@@ -152,7 +160,8 @@ export function ProductSummary({ data }: { data: ProductWithScore }) {
 
       {/* Nutrition chart */}
       <section className="card">
-        <h2 style={{ marginBottom: 16 }}>Dinh dưỡng / 100g</h2>
+        <h2 style={{ marginBottom: 16 }}>Dinh dưỡng trên nhãn</h2>
+        {product.version_id && <p className="muted">{product.source === "package_ocr_private" ? "Nhãn cá nhân · chờ duyệt" : product.source === "package_ocr_reviewed" ? "Nhãn đã duyệt" : "Open Food Facts"} · {product.version_id.slice(0, 8)}{product.stale && " · bản lưu cũ"}{product.verified_at && " · " + new Date(product.verified_at).toLocaleDateString("vi-VN")}</p>}
         <NutritionChart data={chartData} />
         <table className="table" style={{ marginTop: 14 }}>
           <thead>
@@ -163,9 +172,15 @@ export function ProductSummary({ data }: { data: ProductWithScore }) {
             </tr>
           </thead>
           <tbody>
-            {nutritionKeys.map(([key, label, unit]) => (
+            {nutritionKeys.map(([key, label, unit]) => {
+              const field = product.label_fields?.[key];
+              const serving = field?.basis === "serving";
+              const showOriginal = !!field?.raw_value && (serving || product.nutriments[key] == null);
+              const originalBasis = serving ? "mỗi khẩu phần " + [field.serving_size, field.serving_unit].filter(Boolean).join(" ")
+                : field?.basis === "unknown" ? "chưa rõ mẫu số" : field?.basis === "100ml" ? "trên 100 ml" : "trên 100 g";
+              return (
               <tr key={key}>
-                <td style={{ fontWeight: 500 }}>{label}</td>
+                <td style={{ fontWeight: 500 }}>{label}{showOriginal && <small style={{ display: "block" }}>Trên nhãn · {String(field.raw_value)} {originalBasis}</small>}</td>
                 <td style={{ fontWeight: 700 }}>
                   {product.nutriments[key] != null
                     ? String(product.nutriments[key])
@@ -173,7 +188,7 @@ export function ProductSummary({ data }: { data: ProductWithScore }) {
                 </td>
                 <td className="muted">{unit}</td>
               </tr>
-            ))}
+            ); })}
           </tbody>
         </table>
       </section>
@@ -190,7 +205,9 @@ export function ProductSummary({ data }: { data: ProductWithScore }) {
               Chất gây dị ứng
             </p>
             <p style={{ margin: 0, fontSize: 13.5, color: "var(--ink-2)" }}>
-              {product.allergens.length ? product.allergens.join(", ") : "Không có thông tin"}
+              {product.allergens.length > 0 && <span>Có chứa · {product.allergens.join(", ")}</span>}
+              {!!product.traces?.length && <span style={{ display: "block" }}>Có thể chứa · {product.traces.join(", ")}</span>}
+              {!product.allergens.length && !product.traces?.length && "Chưa xác định từ nhãn."}
             </p>
           </div>
           <div>

@@ -16,6 +16,7 @@ type CompareResult = {
 export function ComparePanel() {
   const [barcodeA, setBarcodeA] = useState("737628064502");
   const [barcodeB, setBarcodeB] = useState("3017620422003");
+  const [versionA, setVersionA] = useState<string | null>(null);
   const [goal, setGoal] = useState("low_sugar");
   const [result, setResult] = useState<CompareResult | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -28,6 +29,7 @@ export function ComparePanel() {
       // Hydrate optional deep-link state from the current URL.
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setBarcodeA(linkedBarcode);
+      setVersionA(params.get("version"));
     }
   }, []);
 
@@ -37,7 +39,7 @@ export function ComparePanel() {
     try {
       setResult(await apiFetch<CompareResult>("/api/products/compare", {
         method: "POST",
-        body: JSON.stringify({ barcode_a: barcodeA, barcode_b: barcodeB, user_profile: { ...defaultProfile, goal } })
+        body: JSON.stringify({ barcode_a: barcodeA, barcode_b: barcodeB, version_a: versionA, user_profile: { ...defaultProfile, goal } })
       }));
     } catch (err) {
       setError(toUserMessage(err, "Không thể so sánh sản phẩm."));
@@ -59,7 +61,7 @@ export function ComparePanel() {
         <div className="toolbar" style={{ gap: 12 }}>
           <label className="field" style={{ flex: "1 1 180px" }}>
             <span>Mã vạch sản phẩm A</span>
-            <input value={barcodeA} onChange={(e) => setBarcodeA(e.target.value)} placeholder="e.g. 737628064502" />
+            <input value={barcodeA} onChange={(e) => { setBarcodeA(e.target.value); setVersionA(null); }} placeholder="e.g. 737628064502" />
           </label>
           <label className="field" style={{ flex: "1 1 180px" }}>
             <span>Mã vạch sản phẩm B</span>

@@ -40,11 +40,12 @@ class HybridRetriever:
         self._document_frequency = self._build_document_frequency()
         self._average_length = sum(map(len, self._tokens)) / len(self._tokens) if self._tokens else 0.0
 
-    def search(self, query: str, limit: int = 5) -> list[RetrievalHit]:
+    def search(self, query: str, limit: int = 5, query_embedding: list[float] | None = None) -> list[RetrievalHit]:
         if not self.chunks or limit <= 0:
             return []
         query_tokens = tokenize(query, remove_stop_words=True, expand_aliases=True)
-        query_embedding = self.embedding_provider.embed([query])[0]
+        if query_embedding is None:
+            query_embedding = self.embedding_provider.embed([query])[0]
         lexical_scores = [self._bm25(query_tokens, index) for index in range(len(self.chunks))]
         semantic_scores = [cosine_similarity(query_embedding, chunk.embedding) for chunk in self.chunks]
         lexical_order = sorted(range(len(self.chunks)), key=lambda index: lexical_scores[index], reverse=True)

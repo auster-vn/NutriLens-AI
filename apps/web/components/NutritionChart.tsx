@@ -12,12 +12,7 @@ type NutritionDatum = {
 const tooltipStyle = { backgroundColor: "var(--panel-solid)", borderColor: "var(--line)", color: "var(--ink)", borderRadius: 8 };
 
 export function NutritionChart({ data, mode = "single" }: { data: NutritionDatum[]; mode?: "single" | "compare" }) {
-  const clean = data.map((item) => ({
-    ...item,
-    value: item.value ?? 0,
-    a: item.a ?? 0,
-    b: item.b ?? 0
-  }));
+  const clean = data.filter((item) => mode === "single" ? item.value != null : item.a != null || item.b != null);
   return (
     <div className="chart">
       <ResponsiveContainer width="100%" height={260}>

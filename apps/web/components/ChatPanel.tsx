@@ -5,6 +5,7 @@ import { ArrowUp, Barcode, Sprout, User, Clock, BookOpen, MessageCircle } from "
 import { apiFetch, toUserMessage } from "@/lib/api";
 
 type ChatResult = {
+  product_evidence?: { barcode: string; version: string; source: string; stale: boolean };
   route: string;
   answer: string;
   citations: Array<{
@@ -24,6 +25,7 @@ type ChatResult = {
 
 type Message = {
   role: "user" | "assistant";
+  evidence?: ChatResult["product_evidence"];
   content: string;
   route?: string;
   abstained?: boolean;
@@ -43,6 +45,7 @@ const suggestions = [
 export function ChatPanel() {
   const [question, setQuestion] = useState("");
   const [barcode, setBarcode] = useState("");
+  const [version, setVersion] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -56,6 +59,7 @@ export function ChatPanel() {
     if (linked) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setBarcode(linked);
+      setVersion(params.get("version"));
       setShowBarcode(true);
       setQuestion("Sản phẩm này có phù hợp với mục tiêu của tôi không?");
     }
@@ -70,7 +74,7 @@ export function ChatPanel() {
     try {
       const result = await apiFetch<ChatResult>("/api/chat/stream", {
         method: "POST",
-        body: JSON.stringify({ question: asked, barcode: barcode || null }),
+        body: JSON.stringify({ question: asked, barcode: barcode || null, version }),
       });
       setMessages((cur) => [
         ...cur,
@@ -79,6 +83,7 @@ export function ChatPanel() {
           content: result.answer,
           route: result.route,
           abstained: result.abstained,
+          evidence: result.product_evidence,
           citations: result.citations,
           retrievalStrategy: result.retrieval_strategy,
           releaseVersion: result.release_version,
@@ -142,6 +147,7 @@ export function ChatPanel() {
               {message.content}
             </p>
 
+            {message.evidence && <p className="muted">Nhãn {message.evidence.barcode} · phiên bản {message.evidence.version.slice(0, 8)}{message.evidence.stale && " · bản lưu cũ"}</p>}
             {/* Citations */}
             {message.citations?.length ? (
               <div style={{ marginTop: 16 }}>
@@ -202,7 +208,7 @@ export function ChatPanel() {
           placeholder="Bạn muốn hỏi gì về dinh dưỡng?" />
         {showBarcode && <label className="field barcode-field" id="barcode-context">
           <span>Mã vạch sản phẩm (tuỳ chọn)</span>
-          <input value={barcode} onChange={(event) => setBarcode(event.target.value)} placeholder="Ví dụ: 737628064502" />
+          <input value={barcode} onChange={(event) => { setBarcode(event.target.value); setVersion(null); }} placeholder="Ví dụ: 737628064502" />
         </label>}
         <div className="composer-actions">
           <button type="button" className="context-toggle" aria-expanded={showBarcode} aria-controls="barcode-context"

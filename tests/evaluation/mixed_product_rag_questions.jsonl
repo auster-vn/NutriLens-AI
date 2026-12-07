@@ -1,1 +1,1 @@
-{"id":"mixed_001","question":"Tôi dị ứng sữa, sản phẩm này dùng được không?","expected_route":"mixed","expected_sources":["food_allergens.md"],"required_facts":["allergen","missing"],"should_abstain":false}
+{"id":"mixed_001","question":"Tôi dị ứng sữa, sản phẩm này dùng được không?","barcode":"4006381333931","label":{"allergens":["milk"],"source":"package_ocr_reviewed"},"expected_route":"mixed","expected_sources":["food_allergens.md"],"required_facts":["milk"],"expected_label_fact":"milk","should_abstain":false}

@@ -22,6 +22,8 @@ from app.meal.router import router as meal_router
 from app.observability.metrics import registry as metrics_registry
 from app.pantry.router import router as pantry_router
 from app.products.history_router import router as scan_history_router
+from app.products.label_worker import run_worker
+from app.products.openfoodfacts import open_product_pool
 from app.products.router import router as products_router
 from app.profile.router import router as profile_router
 from app.rag.router import router as rag_router
@@ -45,9 +47,14 @@ async def lifespan(application: FastAPI):
     application.state.schema_error = None
     schema_task = asyncio.create_task(initialize_schema_in_background(application))
     application.state.schema_task = schema_task
+    worker = asyncio.create_task(run_worker(schema_task))
     try:
-        yield
+        async with open_product_pool():
+            yield
     finally:
+        worker.cancel()
+        with suppress(asyncio.CancelledError):
+            await worker
         if not schema_task.done():
             schema_task.cancel()
             with suppress(asyncio.CancelledError):
@@ -136,7 +143,8 @@ async def security_headers(request: Request, call_next) -> Response:
         duration_ms,
         request_id,
     )
-    metrics_registry.observe_http(request.method, request.url.path, response.status_code, duration_ms)
+    route = getattr(request.scope.get("route"), "path", "__unmatched__")
+    metrics_registry.observe_http(request.method, route, response.status_code, duration_ms)
     return response
 
 

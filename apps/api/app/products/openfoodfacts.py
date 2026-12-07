@@ -1,3 +1,5 @@
+from contextlib import asynccontextmanager
+
 import httpx
 from app.core.config import get_settings
 
@@ -39,6 +41,9 @@ def normalize_open_food_facts(barcode: str, payload: dict) -> dict:
             "rev": product.get("rev"),
         },
     }
+    traces = _split_tags(product.get("traces_tags") or product.get("traces"))
+    if traces:
+        normalized["raw_summary"]["traces"] = traces
     normalized["completeness_score"] = _completeness_score(normalized)
     return normalized
 
@@ -64,16 +69,38 @@ def _completeness_score(product: dict) -> float:
         if value not in (None, "", [], {}):
             present += 1
     nutriments = product.get("nutriments") or {}
-    present += sum(1 for key in required_nutriments if nutriments.get(key) is not None)
+    present += sum(
+        1
+        for key in required_nutriments
+        if nutriments.get(key) is not None or nutriments.get(key.replace("100g", "100ml")) is not None
+    )
     return round((present / total) * 100, 1)
+
+
+_pool: httpx.AsyncClient | None = None
+
+
+@asynccontextmanager
+async def open_product_pool():
+    global _pool
+    async with httpx.AsyncClient(timeout=get_settings().request_timeout_seconds) as client:
+        _pool = client
+        try:
+            yield
+        finally:
+            _pool = None
 
 
 async def fetch_product(barcode: str) -> dict:
     settings = get_settings()
     url = f"{settings.open_food_facts_base_url}/api/v2/product/{barcode}.json"
     try:
-        async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
-            response = await client.get(url, headers={"User-Agent": "NutriLensAI/0.1"})
+        headers = {"User-Agent": "NutriLensAI/0.1"}
+        if _pool is not None:
+            response = await _pool.get(url, headers=headers)
+        else:
+            async with httpx.AsyncClient(timeout=settings.request_timeout_seconds) as client:
+                response = await client.get(url, headers=headers)
         if response.status_code == 404:
             raise ProductNotFoundError(f"Product {barcode} was not found in Open Food Facts.")
         response.raise_for_status()

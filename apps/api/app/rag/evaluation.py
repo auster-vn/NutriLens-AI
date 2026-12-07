@@ -1,4 +1,5 @@
 import json
+import re
 from hashlib import sha256
 from pathlib import Path
 from statistics import mean, median
@@ -7,8 +8,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.models import RagEvaluationRun, RagRelease
+from app.products.catalog import version_id
 from app.rag.pipeline import active_release
 from app.rag.runtime import answer_with_retrieval
+from app.schemas.products import ProductOut
 
 
 def load_evaluation_cases(paths: list[Path]) -> tuple[list[dict], str]:
@@ -36,9 +39,10 @@ async def evaluate_cases(
     results: list[dict] = []
     for case in cases:
         barcode = case.get("barcode")
-        if case.get("expected_route") == "mixed" and not barcode:
-            barcode = "12345678"
-        answer = await answer_with_retrieval(session, case["question"], barcode, release_id=release_id)
+        product = ProductOut(barcode=barcode, **case["label"]) if "label" in case else None
+        if product and not product.version_id:
+            product.version_id = version_id({"barcode": barcode, **case["label"]})
+        answer = await answer_with_retrieval(session, case["question"], barcode, product=product, release_id=release_id)
         sources = [citation.source for citation in answer.citations]
         expected_sources = case.get("expected_sources", [])
         expected_route = case.get("expected_route")
@@ -51,17 +55,30 @@ async def evaluate_cases(
                 None,
             )
             reciprocal_rank = 1 / first_rank if first_rank else 0.0
-            source_recall = len(set(sources) & set(expected_sources)) / len(expected_sources)
+            source_recall = len(set(sources[:3]) & set(expected_sources)) / len(expected_sources)
         required_facts = [str(fact).lower() for fact in case.get("required_facts", [])]
         answer_lower = answer.answer.lower()
+        label_correct = None
+        if "expected_label_fact" in case:
+            evidence = answer.product_evidence or {}
+            label_correct = bool(
+                product
+                and evidence.get("barcode") == barcode
+                and evidence.get("source") == product.source
+                and evidence.get("version") == product.version_id
+                and _contains_fact(answer_lower, case["expected_label_fact"].lower())
+                and answer.abstained is expected_abstain
+            )
         fact_coverage = (
-            sum(fact in answer_lower for fact in required_facts) / len(required_facts)
+            sum(_contains_fact(answer_lower, fact) for fact in required_facts) / len(required_facts)
             if required_facts
             else None
         )
         results.append(
             {
                 "id": case.get("id"),
+                "product_fact_correct": label_correct,
+                "product_evidence": answer.product_evidence,
                 "route_correct": expected_route is None or answer.route == expected_route,
                 "abstain_correct": expected_abstain is None or answer.abstained is expected_abstain,
                 "source_recall": source_recall,
@@ -78,6 +95,9 @@ async def evaluate_cases(
     latencies = sorted(float(result["retrieval_ms"]) for result in results)
     metrics = {
         "case_count": len(results),
+        "product_fact_count": sum(row["product_fact_correct"] is not None for row in results),
+        "product_facts_correct": sum(row["product_fact_correct"] is True for row in results),
+        "product_fact_accuracy": _average(results, "product_fact_correct"),
         "route_accuracy": _average(results, "route_correct"),
         "abstain_accuracy": _average(results, "abstain_correct"),
         "source_recall_at_3": _average(results, "source_recall"),
@@ -114,6 +134,12 @@ async def evaluate_cases(
     await session.commit()
     await session.refresh(evaluation)
     return evaluation
+
+
+def _contains_fact(answer: str, fact: str) -> bool:
+    if re.match(r"[<\d]", fact):
+        return re.search(r"(?<![\d.,<>−-])" + re.escape(fact) + r"(?![\w/])", answer) is not None
+    return fact in answer
 
 
 def _average(rows: list[dict], key: str) -> float:

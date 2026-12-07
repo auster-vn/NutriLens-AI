@@ -19,7 +19,7 @@ ONTOLOGY: dict[str, tuple[str, ...]] = {
     "soy": ("soy", "soya", "dau nanh"),
     "wheat_flour": ("wheat flour", "flour", "bot mi", "bot lua mi"),
     "cocoa": ("cocoa", "cacao"),
-    "peanut": ("peanut", "dau phong", "lac"),
+    "peanut": ("peanut", "peanuts", "dau phong", "lac"),
     "egg": ("egg", "eggs", "trung"),
     "salt": ("salt", "muoi"),
     "water": ("water", "nuoc"),
@@ -27,15 +27,48 @@ ONTOLOGY: dict[str, tuple[str, ...]] = {
 
 ALLERGEN_ONTOLOGY: dict[str, tuple[str, ...]] = {
     "milk": ("milk", "sua", "whey", "casein"),
-    "egg": ("egg", "trung"),
-    "peanut": ("peanut", "dau phong", "lac"),
+    "egg": ("egg", "eggs", "trung"),
+    "peanut": ("peanut", "peanuts", "dau phong", "lac"),
     "soy": ("soy", "soya", "dau nanh"),
-    "gluten": ("wheat", "barley", "rye", "lua mi", "lua mach", "gluten"),
+    "gluten": ("wheat", "barley", "rye", "bot mi", "lua mi", "lua mach", "gluten"),
     "tree_nuts": ("almond", "cashew", "walnut", "hanh nhan", "hat dieu", "oc cho"),
     "fish": ("fish", "ca"),
     "shellfish": ("shrimp", "prawn", "crab", "tom", "cua", "giap xac"),
     "sesame": ("sesame", "me", "vung"),
 }
+
+DECLARATION = re.compile(
+    r"\b(may (?:also )?contain(?: traces of)?|(?:co the|co nguy co) (?:co )?chua|traces? of|"
+    r"does not contain|khong chua|contains?|(?:co )?chua|allergens?|di ung)\b"
+)
+POSSIBLE = ("may ", "co the", "co nguy co", "trace")
+
+
+def _allergens_in(text: str) -> set[str]:
+    return {
+        key for key, aliases in ALLERGEN_ONTOLOGY.items()
+        if any(_contains_term(text, alias) for alias in aliases)
+    }
+
+
+def declared_allergens(blocks: list[DocumentBlock]) -> tuple[set[str], set[str]]:
+    present: set[str] = set()
+    possible: set[str] = set()
+    target = None
+    for block in blocks:
+        if block.kind not in {"ingredients", "allergen"}:
+            target = None
+            continue
+        parts = DECLARATION.split(_fold(block.text))
+        if target is not None and block.kind == "allergen":
+            target.update(_allergens_in(parts[0]))
+        for marker, words in zip(parts[1::2], parts[2::2], strict=True):
+            if marker in {"does not contain", "khong chua"}:
+                target = None
+                continue
+            target = possible if marker.startswith(POSSIBLE) else present
+            target.update(_allergens_in(words))
+    return present, possible - present
 
 
 @dataclass(frozen=True)
@@ -69,12 +102,7 @@ def parse_ingredients(
     )
     confidence = round(mean_ocr * (0.7 + 0.3 * parse_coverage) * (0.8 + 0.2 * agreement), 3)
     additives = sorted({f"E{match.upper()}" for match in ADDITIVE_PATTERN.findall(text)})
-    folded = _fold(text)
-    allergens = sorted(
-        canonical
-        for canonical, aliases in ALLERGEN_ONTOLOGY.items()
-        if any(_contains_term(folded, alias) for alias in aliases)
-    )
+    allergens = sorted(_allergens_in(DECLARATION.split(_fold(text), maxsplit=1)[0]))
     field = ExtractedField(
         key="ingredients_text",
         value=text,

@@ -24,7 +24,7 @@ class FeatureHashEmbedding:
 
     @property
     def model_name(self) -> str:
-        return f"feature-hash-v3-{self._dimensions}d"
+        return f"feature-hash-v4-{self._dimensions}d"
 
     @property
     def dimensions(self) -> int:

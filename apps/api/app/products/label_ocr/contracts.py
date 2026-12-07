@@ -52,6 +52,10 @@ class ExtractedField:
     provider_agreement: float
     parser: str
     raw_value: str | None = None
+    basis: str | None = None
+    serving_size: float | None = None
+    serving_unit: str | None = None
+    qualifier: str | None = None
 
     def as_dict(self) -> dict:
         return asdict(self)

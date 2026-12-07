@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.models import RagRelease
+from app.products.evidence import product_answer
 from app.products.scoring import DISCLAIMER
 from app.rag.chunking import chunk_document
 from app.rag.contracts import IndexedChunk, RetrievalHit
@@ -12,8 +13,9 @@ from app.rag.embeddings import create_embedding_provider
 from app.rag.experiment import RetrievalExperiment
 from app.rag.pipeline import active_release, collect_approved_sources
 from app.rag.retrieval import HybridRetriever
-from app.rag.service import NUTRITION_TERMS, classify_route
-from app.rag.text import tokenize
+from app.rag.service import classify_route, is_nutrition_question, source_is_current
+from app.rag.text import fold_vietnamese
+from app.schemas.products import ProductOut
 from app.schemas.rag import ChatResponse, Citation
 
 
@@ -55,10 +57,10 @@ async def retrieve(
             hits = result.hits
             trace = result.trace
         else:
-            chunks = await _ephemeral_chunks(session)
-            strategy = "hybrid_ephemeral_model_mismatch"
-            release_id = None
-            release_version = None
+            return RetrievalContext(
+                [], "release_model_mismatch", release.id, release.version,
+                round((perf_counter() - started) * 1000, 2), {"error": "embedding_model_mismatch"},
+            )
     else:
         chunks = await _ephemeral_chunks(session)
         strategy = "hybrid_ephemeral"
@@ -90,6 +92,38 @@ async def retrieve(
 
 
 async def answer_with_retrieval(
+    session: AsyncSession, question: str, barcode: str | None = None, *,
+    release_id: str | None = None, product: ProductOut | None = None,
+) -> ChatResponse:
+    answer = await _knowledge_answer(session, question, barcode, release_id=release_id)
+    if product is None:
+        if barcode or any(term in fold_vietnamese(question) for term in ("san pham nay", "mon nay")):
+            answer.answer = (
+                "Chưa lấy được nhãn của mã vạch này để trả lời về sản phẩm." if barcode
+                else "Bạn gửi mã vạch hoặc quét nhãn để mình xem đúng sản phẩm nhé."
+            )
+            answer.abstained = True
+            answer.citations = []
+        return answer
+    label, incomplete = product_answer(question, product)
+    answer.product_evidence = {
+        "barcode": product.barcode, "version": product.version_id, "source": product.source,
+        "verified_at": product.verified_at, "stale": product.stale,
+    }
+    plain = fold_vietnamese(question)
+    explains = any(term in plain for term in ("vi sao", "tai sao", "nghia", "dung duoc", "huong dan", "la gi"))
+    if incomplete or not explains or not answer.citations:
+        answer.answer = label
+        if explains and not incomplete and not answer.citations:
+            answer.answer += " Chưa có nguồn còn hiệu lực cho phần giải thích."
+        answer.citations = []
+    else:
+        answer.answer = label + " " + answer.answer
+    answer.abstained = incomplete
+    return answer
+
+
+async def _knowledge_answer(
     session: AsyncSession,
     question: str,
     barcode: str | None = None,
@@ -98,7 +132,7 @@ async def answer_with_retrieval(
 ) -> ChatResponse:
     context = await retrieve(session, question, limit=6, release_id=release_id)
     route = classify_route(question, barcode)
-    if not set(tokenize(question)) & NUTRITION_TERMS:
+    if not is_nutrition_question(question):
         context = RetrievalContext(
             [],
             context.strategy,
@@ -120,14 +154,7 @@ async def answer_with_retrieval(
             retrieval_trace=context.trace,
         )
     selected = _select_answer_context(context.hits)
-    product_prefix = ""
-    if route in {"product", "mixed"}:
-        product_prefix = (
-            f"Với barcode {barcode}, các số liệu sản phẩm phải lấy từ cache/Open Food Facts. "
-            if barcode
-            else "Nếu câu hỏi liên quan sản phẩm cụ thể, cần barcode hoặc dữ liệu sản phẩm trước khi kết luận. "
-        )
-    answer = product_prefix + " ".join(_sentence(hit.chunk.content) for hit in selected)
+    answer = " ".join(_sentence(hit.chunk.content) for hit in selected)
     if route == "product" and not barcode:
         answer += " Hiện chưa có barcode nên mình không thể xác nhận thông tin riêng của sản phẩm."
     return ChatResponse(
@@ -149,6 +176,7 @@ async def _ephemeral_chunks(session: AsyncSession) -> list[IndexedChunk]:
     drafts = [
         chunk
         for source in sources
+        if source_is_current(source.metadata)
         for chunk in chunk_document(
             source,
             max_tokens=settings.rag_chunk_size_tokens,

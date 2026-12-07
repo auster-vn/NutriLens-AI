@@ -5,7 +5,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import Settings
 from app.rag.contracts import RetrievalHit
 from app.rag.embeddings import EmbeddingProvider
+from app.rag.pipeline import unavailable_sources
 from app.rag.retrieval import HybridRetriever
+from app.rag.service import source_is_current
 from app.rag.vector_store import create_candidate_store
 
 
@@ -44,13 +46,16 @@ class RetrievalExperiment:
         )
 
     async def run(self, session: AsyncSession, release_id: str, query: str, limit: int) -> RetrievalExperimentResult:
+        query_embedding = self.embedder.embed([query])[0]
         chunks = await self.store.load_candidates(
             session,
             release_id=release_id,
             query=query,
-            query_embedding=self.embedder.embed([query])[0],
+            query_embedding=query_embedding,
             limit=self.spec.candidate_limit,
         )
+        withdrawn = await unavailable_sources(session, {chunk.source_filename: chunk.metadata for chunk in chunks})
+        chunks = [c for c in chunks if c.source_filename not in withdrawn and source_is_current(c.metadata)]
         if chunks and {chunk.embedding_model for chunk in chunks} != {self.embedder.model_name}:
             raise ValueError("Knowledge Release embedding model does not match the Retrieval Experiment.")
         hits = HybridRetriever(
@@ -59,7 +64,7 @@ class RetrievalExperiment:
             rrf_k=self.spec.rrf_k,
             lexical_weight=self.spec.lexical_weight,
             semantic_weight=self.spec.semantic_weight,
-        ).search(query, limit=max(limit * 3, 10))
+        ).search(query, limit=max(limit * 3, 10), query_embedding=query_embedding)
         return RetrievalExperimentResult(
             hits=hits,
             trace={

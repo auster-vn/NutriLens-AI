@@ -1,13 +1,18 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
+from weakref import WeakValueDictionary
 
 from app.core.config import get_settings
 from app.core.models import ProductCache, ScanHistory
+from app.products.catalog import archive, as_utc, catalog_lock, snapshot, version_id
 from app.products.openfoodfacts import ProductNotFoundError, ProductUpstreamError, fetch_product
 from app.products.scoring import score_product
 from app.schemas.products import ProductOut, ProductScoreOut, UserProfileInput
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+
+_refresh_locks: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
 
 
 def utc_now_naive() -> datetime:
@@ -16,12 +21,16 @@ def utc_now_naive() -> datetime:
 
 def product_to_schema(product: ProductCache) -> ProductOut:
     return ProductOut(
+        version_id=version_id(snapshot(product)), verified_at=as_utc(product.cached_at),
+        stale=bool(product.cached_at and _is_stale(product)),
+        label_fields=(product.raw_summary or {}).get("fields", {}),
         barcode=product.barcode,
         name=product.name,
         brand=product.brand,
         categories=product.categories or [],
         ingredients_text=product.ingredients_text,
         allergens=product.allergens or [],
+        traces=(product.raw_summary or {}).get("traces", []),
         additives=product.additives or [],
         nutriments=product.nutriments or {},
         nutriscore=product.nutriscore,
@@ -36,35 +45,47 @@ async def get_cached_product(session: AsyncSession, barcode: str) -> ProductCach
     return await session.get(ProductCache, barcode)
 
 
-async def upsert_product(session: AsyncSession, data: dict) -> ProductCache:
+async def upsert_product(session: AsyncSession, data: dict, *, commit: bool = True) -> ProductCache:
     product = await get_cached_product(session, data["barcode"])
     if product is None:
         product = ProductCache(**data)
         session.add(product)
     else:
+        if product.source != "package_ocr_user_confirmed":
+            await archive(session, snapshot(product))
         for key, value in data.items():
             setattr(product, key, value)
     product.cached_at = utc_now_naive()
-    await session.commit()
+    await session.flush()
     await session.refresh(product)
+    await archive(session, snapshot(product))
+    if commit:
+        await session.commit()
     return product
 
 
 async def get_or_fetch_product(session: AsyncSession, barcode: str) -> ProductCache:
     cached = await get_cached_product(session, barcode)
-    if cached and cached.source and cached.source.startswith("package_ocr"):
+    if cached and cached.source == "package_ocr_reviewed":
         return cached
-    if cached and not _is_stale(cached):
+    if cached and cached.source != "package_ocr_user_confirmed" and not _is_stale(cached):
         return cached
-    try:
-        data = await fetch_product(barcode)
-    except ProductNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    except ProductUpstreamError as exc:
-        if cached is not None:
+    lock = _refresh_locks.setdefault(barcode, asyncio.Lock())
+    async with lock:
+        await catalog_lock(session, barcode)
+        cached = await session.get(ProductCache, barcode, populate_existing=True)
+        trusted = cached is not None and cached.source != "package_ocr_user_confirmed"
+        if trusted and (cached.source == "package_ocr_reviewed" or not _is_stale(cached)):
             return cached
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    return await upsert_product(session, data)
+        try:
+            data = await fetch_product(barcode)
+        except ProductNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        except ProductUpstreamError as exc:
+            if trusted:
+                return cached
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        return await upsert_product(session, data)
 
 
 def _is_stale(product: ProductCache) -> bool:
@@ -91,6 +112,7 @@ async def score_cached_product(
         product.nutriscore,
         user_profile,
         product.ingredients_text,
+        (product.raw_summary or {}).get("traces", []),
     )
     if record_scan:
         session.add(

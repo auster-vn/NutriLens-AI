@@ -49,6 +49,7 @@ class TesseractProvider:
             raise OcrUnavailableError("Tesseract OCR engine or language data is unavailable.") from exc
         words: list[OcrWord] = []
         lines: dict[tuple[int, int, int], list[str]] = defaultdict(list)
+        line_ids: dict[tuple[int, int, int], int] = {}
         for index, raw_text in enumerate(data.get("text", [])):
             text = str(raw_text).strip()
             if not text:
@@ -59,7 +60,8 @@ class TesseractProvider:
             block_id = int(data["block_num"][index])
             line_id = int(data["line_num"][index])
             paragraph_id = int(data["par_num"][index])
-            lines[(block_id, paragraph_id, line_id)].append(text)
+            line = (block_id, paragraph_id, line_id)
+            lines[line].append(text)
             words.append(
                 OcrWord(
                     text=text,
@@ -67,7 +69,7 @@ class TesseractProvider:
                     bbox=(left, top, left + width, top + height),
                     provider=self.name,
                     block_id=block_id,
-                    line_id=line_id,
+                    line_id=line_ids.setdefault(line, len(line_ids) + 1),
                 )
             )
         if not words:

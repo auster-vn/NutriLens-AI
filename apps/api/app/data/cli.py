@@ -134,6 +134,12 @@ def _release_dict(release: RagRelease) -> dict:
 def main() -> None:
     result = asyncio.run(run(build_parser().parse_args()))
     print(json.dumps(result, ensure_ascii=False, indent=2, default=str))
+    if isinstance(result, dict) and (
+        result.get("status") in {"blocked", "failed"}
+        or result.get("passed") is False
+        or (result.get("gate") or {}).get("passed") is False
+    ):
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

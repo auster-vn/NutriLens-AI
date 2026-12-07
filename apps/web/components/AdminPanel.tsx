@@ -1,5 +1,7 @@
 "use client";
 
+import { LabelReviewQueue } from "./LabelReviewQueue";
+
 import { useState } from "react";
 import { Database, FileText, Play, RefreshCw, RotateCcw, ScanText, Trash2, Upload } from "lucide-react";
 import { apiFetch, toUserMessage } from "@/lib/api";
@@ -98,9 +100,21 @@ export function AdminPanel() {
       headers
       });
       setMessage("Đã xóa tài liệu.");
+      setSelectedDocument(null);
       await loadDocuments();
     } catch (err) {
       setMessage(toUserMessage(err, "Không thể xóa tài liệu."));
+    }
+  }
+
+  async function withdrawDocument(document: AdminDocument) {
+    try {
+      await apiFetch<void>(`/api/admin/documents/${encodeURIComponent(document.id)}/withdraw`, { method: "POST", headers });
+      setSelectedDocument(null);
+      setMessage("Đã ngừng trích dẫn tài liệu này trong các câu trả lời mới.");
+      await loadDocuments();
+    } catch (err) {
+      setMessage(toUserMessage(err, "Không thể ngừng sử dụng nguồn này."));
     }
   }
 
@@ -161,6 +175,7 @@ export function AdminPanel() {
 
   const latestOcr = ocrDashboard?.latest_evaluation as Record<string, unknown> | null | undefined;
   const ocrMetrics = latestOcr?.metrics as Record<string, unknown> | undefined;
+  const imageMetrics = ocrMetrics?.image_pipeline as { fields_correct: number; fields_expected: number; image_count: number } | undefined;
   const ocrReadiness = latestOcr?.readiness as Record<string, unknown> | undefined;
   const ocrProduction = ocrDashboard?.production as Record<string, unknown> | undefined;
 
@@ -231,7 +246,8 @@ export function AdminPanel() {
               <>
                 <div className="toolbar" style={{ justifyContent: "space-between" }}>
                   <h2>{selectedDocument.title}</h2>
-                  <button className="button secondary" title="Delete" onClick={() => deleteDocument(selectedDocument)}><Trash2 size={16} /></button>
+                  {selectedDocument.status !== "withdrawn" && <button className="button secondary" onClick={() => withdrawDocument(selectedDocument)}>Ngừng trích dẫn</button>}
+                  {!selectedDocument.id.startsWith("bundled-") && !!selectedDocument.content && <button className="button secondary" title="Delete" onClick={() => deleteDocument(selectedDocument)}><Trash2 size={16} /></button>}
                 </div>
                 <span className="badge">{selectedDocument.status}</span>
                 <h3>Metadata</h3>
@@ -291,14 +307,15 @@ export function AdminPanel() {
 
       {activeTab === "ocr" ? (
         <section className="grid">
+          <LabelReviewQueue adminKey={adminKey} />
           <div className="card toolbar">
             <button className="button" onClick={() => void runOcrEvaluation()}><Play size={17} />Run OCR benchmark</button>
             <button className="icon-button" title="Refresh OCR dashboard" onClick={() => void loadOcrDashboard()}><RefreshCw size={17} /></button>
           </div>
           <div className="metric-grid">
             <article className="metric"><span>Production extractions</span><strong>{String(ocrProduction?.extraction_count ?? 0)}</strong><small>{String(ocrProduction?.confirmed_count ?? 0)} confirmed</small></article>
-            <article className="metric"><span>Field F1</span><strong>{Math.round(Number(ocrMetrics?.field_f1 ?? 0) * 100)}%</strong><small>structured extraction</small></article>
-            <article className="metric"><span>Numeric accuracy</span><strong>{Math.round(Number(ocrMetrics?.numeric_accuracy ?? 0) * 100)}%</strong><small>2% tolerance</small></article>
+            <article className="metric"><span>Field F1</span><strong>{Math.round(Number(ocrMetrics?.field_f1 ?? 0) * 100)}%</strong><small>reference text and reviewed corrections</small></article>
+            <article className="metric"><span>Trường đọc đúng từ ảnh</span><strong>{imageMetrics ? `${imageMetrics.fields_correct}/${imageMetrics.fields_expected}` : "—"}</strong><small>{imageMetrics ? `${imageMetrics.image_count} ảnh · giá trị, đơn vị và mẫu số` : "Chưa đo"}</small></article>
             <article className="metric"><span>Allergen recall</span><strong>{Math.round(Number(ocrMetrics?.allergen_recall ?? 0) * 100)}%</strong><small>safety-critical metric</small></article>
           </div>
           <div className="grid two">

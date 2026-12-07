@@ -52,6 +52,8 @@ async def evaluate_release_gate(
         release_id=release_id,
     )
     expected = asdict(thresholds)
+    if evaluation.metrics_json["product_fact_count"]:
+        expected["product_fact_accuracy"] = 1.0
     failures: list[dict[str, float | str]] = []
     for metric, threshold in expected.items():
         actual = float(evaluation.metrics_json.get(metric, 0.0))

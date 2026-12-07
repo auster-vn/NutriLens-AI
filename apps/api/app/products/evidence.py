@@ -1,0 +1,95 @@
+"""Produce label evidence for a particular version without estimating missing values."""
+
+import math
+import re
+
+from app.products.label_ocr.ingredients import ALLERGEN_ONTOLOGY
+from app.rag.text import fold_vietnamese
+from app.schemas.products import ProductOut
+
+NUTRIENTS = {
+    "sugars": ("Đường", r"\b(duong|sugars?)\b"),
+    "proteins": ("Đạm", r"\b(proteins?|dam)\b"),
+    "sodium": ("Natri", r"\b(sodium|natri)\b"),
+    "salt": ("Muối", r"\b(muoi|salt)\b"),
+    "energy-kcal": ("Năng lượng", r"\b(nang luong|calo|kcal|calories?|energy)\b"),
+    "fiber": ("Chất xơ", r"\b(xo|fibre|fiber)\b"),
+    "saturated-fat": ("Béo bão hòa", r"\b(bao hoa|saturated)\b"),
+    "fat": ("Chất béo", r"\b(beo|fat)\b"),
+    "carbohydrates": ("Carbohydrate", r"\b(carbs?|carbohydrates?|bot duong)\b"),
+}
+
+
+def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
+    plain = fold_vietnamese(question)
+    if re.search(r"di ung|allerg|\bchua\b|\bcontains?\b|\bco sua khong\b", plain):
+        specific = {
+            key
+            for key, aliases in ALLERGEN_ONTOLOGY.items()
+            if any(re.search(rf"\b{re.escape(alias)}\b", plain) for alias in aliases)
+        }
+        present = [value for value in product.allergens if not specific or value in specific]
+        possible = [value for value in product.traces if not specific or value in specific]
+        statements = []
+        if present:
+            statements.append("Nhãn ghi có chứa: " + ", ".join(present) + ".")
+        if possible:
+            statements.append("Nhãn ghi có thể chứa: " + ", ".join(possible) + ".")
+        missing = specific.difference(present, possible)
+        if missing or not statements:
+            subject = ", ".join(sorted(missing)) or "chất gây dị ứng"
+            statements.append(f"Nhãn chưa đủ thông tin để xác nhận {subject}.")
+        return " ".join(statements), bool(missing or not (present or possible))
+    keys = [key for key, (_, pattern) in NUTRIENTS.items() if re.search(pattern, plain)]
+    if "saturated-fat" in keys and "fat" in keys:
+        keys.remove("fat")
+    serving = bool(re.search(r"\b(khau phan|serving|moi phan)\b", plain))
+    generic = not keys
+    if generic and not re.search(r"nhan|dinh duong|thanh phan|phu hop|san pham|nutrition|di ung|allerg", plain):
+        return "Chưa có bằng chứng trên nhãn để trả lời câu hỏi này.", True
+    if generic:
+        keys = ["sugars", "sodium", "proteins", "energy-kcal"]
+    observations = []
+    missing = []
+    for key in keys:
+        label = NUTRIENTS[key][0]
+        found = False
+        for suffix, denominator in (("100g", "100 g"), ("100ml", "100 ml")):
+            field_key = f"{key}_{suffix}"
+            field = product.label_fields.get(field_key) or {}
+            if (
+                field.get("basis") == "serving"
+                and field.get("raw_value")
+                and re.search(r"\b(?:g|mg|kcal|kj)$", str(field["raw_value"]), re.I)
+                and (serving or field_key not in product.nutriments)
+            ):
+                amount, unit = field.get("serving_size"), field.get("serving_unit")
+                size = f" {amount:g} {unit}" if isinstance(amount, (float, int)) and amount > 0 and unit else ""
+                observations.append(f"{label} {field['raw_value']} mỗi khẩu phần{size}")
+                found = True
+                break
+            if serving:
+                continue
+            if field.get("qualifier") and field.get("basis") == suffix:
+                observations.append(f"{label} {field['raw_value']}/{denominator}")
+                found = True
+                break
+            try:
+                value = float(product.nutriments[field_key])
+            except (TypeError, KeyError, ValueError):
+                continue
+            if math.isfinite(value) and value >= 0:
+                unit = "kcal" if key == "energy-kcal" else "g"
+                observations.append(f"{label} {value:g} {unit}/{denominator}")
+                found = True
+                break
+        if not found and not generic:
+            missing.append(label.lower())
+    if missing:
+        observations.append("Thiếu dữ liệu " + ", ".join(missing) + (" theo khẩu phần" if serving else ""))
+    name = product.name or product.barcode
+    return (
+        f"{name} ({product.barcode}). " + ". ".join(observations) + "."
+        if observations
+        else f"{name} ({product.barcode}) chưa có số liệu dinh dưỡng phù hợp."
+    ), bool(missing or not observations)

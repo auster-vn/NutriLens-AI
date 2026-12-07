@@ -7,8 +7,12 @@ from app.products.label_ocr.contracts import DocumentBlock, OcrDocument, union_b
 
 BLOCK_PATTERNS = {
     "ingredients": re.compile(r"thành\s*phần|ingredients?", re.I),
-    "nutrition": re.compile(r"dinh\s*dưỡng|nutrition|energy|năng\s*lượng|protein|chất\s*béo", re.I),
-    "allergen": re.compile(r"dị\s*ứng|allergen|contains|may\s*contain|có\s*thể\s*chứa", re.I),
+    "nutrition": re.compile(
+        r"dinh\s*dưỡng|nutrition|per\s+serving|serving\s+size|khẩu\s+phần"
+        r"|per\s+100|sugars?|energy|năng\s*lượng|protein|chất\s*béo",
+        re.I,
+    ),
+    "allergen": re.compile(r"dị\s*ứng|allergen|\bcontains?\b|traces? of|\bchứa\b", re.I),
     "identity": re.compile(r"product|sản\s*phẩm|brand|thương\s*hiệu", re.I),
 }
 

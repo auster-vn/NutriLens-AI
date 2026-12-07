@@ -25,6 +25,38 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 
+async def test_evaluation_does_not_supply_missing_barcode(rag_session):
+    run = await evaluate_cases(rag_session, [
+        {"question": "Sản phẩm này có bao nhiêu đường?", "expected_route": "mixed", "should_abstain": True}
+    ], dataset_name="no-context", dataset_hash="1" * 64)
+    case = run.case_results[0]
+    assert case["route"] == "product" and case["route_correct"] is False
+    assert case["abstained"] and case["product_evidence"] is None
+
+
+async def test_source_withdrawal_affects_active_release_and_keeps_valid_label(rag_session, monkeypatch):
+    from app.admin.router import withdraw_document
+    from app.rag.pipeline import _activate_release
+    from app.rag.service import load_documents, source_is_current
+    from app.schemas.products import ProductOut
+    from datetime import date
+
+    source = next(doc for doc in load_documents() if doc.filename == "fiber_and_whole_grains.md")
+    assert not source_is_current({**source.metadata, "expires_at": "2026-12-01"}, on=date(2026, 12, 1))
+    monkeypatch.setattr("app.rag.pipeline.load_documents", lambda: [source])
+    release = await ingest_knowledge_release(rag_session, version="withdrawal-drill")
+    await _activate_release(rag_session, release.id)
+    before = await answer_with_retrieval(rag_session, "Chat xo la gi?")
+    assert before.citations[0].source == source.filename
+    await withdraw_document("bundled-" + source.filename, session=rag_session)
+    after = await answer_with_retrieval(rag_session, "Chat xo la gi?")
+    assert after.abstained and after.citations == []
+    product = ProductOut(barcode="4006381333931", nutriments={"fiber_100g": 7})
+    mixed = await answer_with_retrieval(rag_session, "Chất xơ trên nhãn có ý nghĩa gì?", product.barcode, product=product)
+    assert "7 g/100 g" in mixed.answer and "Chưa có nguồn" in mixed.answer and not mixed.citations
+
+
+
 @pytest_asyncio.fixture
 async def rag_session(tmp_path: Path):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'rag-platform.db'}")
@@ -70,7 +102,7 @@ def test_embedding_provider_factory_keeps_local_default_reproducible():
         sentence_transformer_model="sentence-transformers/all-MiniLM-L6-v2",
     )
 
-    assert provider.model_name == "feature-hash-v3-64d"
+    assert provider.model_name == "feature-hash-v4-64d"
     assert provider.dimensions == 64
 
 

@@ -1,12 +1,15 @@
 from hashlib import sha256
 from time import perf_counter
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import get_optional_user
 from app.core.database import get_session
 from app.core.models import RagAnswerAudit, User
+from app.core.security import validate_barcode
+from app.products.catalog import label_owner, resolve_product
+from app.products.service import product_to_schema
 from app.rag.runtime import answer_with_retrieval, retrieve
 from app.schemas.rag import ChatRequest, ChatResponse, Citation, RagSearchOut, RagSearchRequest
 
@@ -41,11 +44,20 @@ async def rag_search(
 @router.post("/api/chat/stream", response_model=ChatResponse)
 async def chat(
     request: ChatRequest,
+    owner: str = Depends(label_owner),
     user: User | None = Depends(get_optional_user),
     session: AsyncSession = Depends(get_session),
 ) -> ChatResponse:
     started_at = perf_counter()
-    answer = await answer_with_retrieval(session, request.question, request.barcode)
+    product = None
+    if request.barcode:
+        barcode = validate_barcode(request.barcode)
+        try:
+            product = product_to_schema(await resolve_product(session, barcode, owner, request.version))
+        except HTTPException as exc:
+            if exc.status_code not in {404, 502}:
+                raise
+    answer = await answer_with_retrieval(session, request.question, request.barcode, product=product)
     session.add(
         RagAnswerAudit(
             user_id=user.id if user else None,

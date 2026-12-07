@@ -50,8 +50,36 @@ jobs:
 
   containers:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_DB: nutrilens_ci
+          POSTGRES_PASSWORD: isolated-ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 15
     needs: [backend, frontend]
     steps:
       - uses: actions/checkout@v4
       - run: docker build -f apps/api/Dockerfile -t nutrilens-api .
+      - name: Exercise packaged datasets, pgvector, publication, rollback and OCR
+        run: |
+          set -o pipefail
+          docker run --rm --network host -e PYTHONPATH=/app/apps/api \
+            -e GITHUB_SHA \
+            -e NUTRILENS_DATABASE_URL=postgresql://postgres:isolated-ci@localhost:5432/nutrilens_ci \
+            -e NUTRILENS_RAG_RETRIEVAL_BACKEND=pgvector nutrilens-api \
+            python -m app.data.image_smoke | tee image-smoke.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pilot-image-smoke
+          path: image-smoke.json
+      - name: Check competing reviews and worker retries on PostgreSQL
+        run: |
+          docker run --rm --network host -e PYTHONPATH=/app/apps/api \
+            -e NUTRILENS_TEST_POSTGRES_URL=postgresql://postgres:isolated-ci@localhost:5432/nutrilens_ci \
+            -v "$PWD/tests:/app/tests:ro" -v "$PWD/pyproject.toml:/app/pyproject.toml:ro" \
+            nutrilens-api python -m pytest -q -p no:cacheprovider tests/test_pilot_workflows.py
       - run: docker build -f apps/web/Dockerfile -t nutrilens-web .

@@ -10,6 +10,8 @@ RUN apt-get update \
 COPY apps/api/requirements.txt /app/apps/api/requirements.txt
 RUN pip install --no-cache-dir -r /app/apps/api/requirements.txt
 COPY apps/api /app/apps/api
+COPY tests/evaluation /app/tests/evaluation
+COPY data/benchmarks /app/data/benchmarks
 
 RUN useradd --create-home --uid 10001 nutrilens && chown -R nutrilens:nutrilens /app
 USER nutrilens

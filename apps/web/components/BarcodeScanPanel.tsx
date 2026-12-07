@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { BrowserMultiFormatReader } from "@zxing/browser";
-import { BarcodeFormat } from "@zxing/library";
+
+
 import { Search, Video, VideoOff, Camera, History, ImageUp } from "lucide-react";
 import Link from "next/link";
 import { ApiError, apiFetch, toUserMessage, type ProductWithScore } from "@/lib/api";
@@ -22,34 +22,49 @@ export function BarcodeScanPanel() {
   const [decodingImage, setDecodingImage] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [historyVersion, setHistoryVersion] = useState(0);
-  const [productMissing, setProductMissing] = useState(false);
+  const [missingBarcode, setMissingBarcode] = useState<string | null>(null);
+  const lookupId = useRef(0);
 
   useEffect(() => () => controlsRef.current?.stop(), []);
 
+  useEffect(() => {
+    const pending = sessionStorage.getItem("nutrilens.labelBarcode");
+    if (pending && sessionStorage.getItem("nutrilens.labelJob." + pending)) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setBarcode(pending);
+      setMissingBarcode(pending);
+    }
+  }, []);
+
   async function lookup(code = barcode, format = barcodeFormat) {
+    const id = ++lookupId.current;
     setLoading(true);
     setError(null);
-    setProductMissing(false);
+    setResult(null);
+    setMissingBarcode(null);
     try {
       const data = await apiFetch<ProductWithScore>("/api/products/scan", {
         method: "POST",
         body: JSON.stringify({ barcode: code, barcode_format: format }),
       });
+      if (id !== lookupId.current) return;
       setResult(data);
       setHistoryVersion((v) => v + 1);
     } catch (err) {
-      if (err instanceof ApiError && err.status === 404) setProductMissing(true);
+      if (id !== lookupId.current) return;
+      if (err instanceof ApiError && err.status === 404) setMissingBarcode(code);
       setError(toUserMessage(err, "Không thể tra cứu mã vạch. Vui lòng thử lại."));
     } finally {
-      setLoading(false);
+      if (id === lookupId.current) setLoading(false);
     }
   }
 
   async function startCamera() {
     setError(null);
     setScanning(true);
-    const reader = new BrowserMultiFormatReader();
     try {
+      const [{ BrowserMultiFormatReader }, { BarcodeFormat }] = await Promise.all([import("@zxing/browser"), import("@zxing/library")]);
+      const reader = new BrowserMultiFormatReader();
       controlsRef.current = await reader.decodeFromConstraints(
         {
           audio: false,
@@ -97,6 +112,7 @@ export function BarcodeScanPanel() {
         bitmap.close();
       }
 
+      const [{ BrowserMultiFormatReader }, { BarcodeFormat }] = await Promise.all([import("@zxing/browser"), import("@zxing/library")]);
       const decoded = new BrowserMultiFormatReader().decodeFromCanvas(canvas);
       const code = decoded.getText();
       const format = BarcodeFormat[decoded.getBarcodeFormat()];
@@ -181,7 +197,15 @@ export function BarcodeScanPanel() {
             <span>Mã vạch</span>
             <input
               value={barcode}
-              onChange={(e) => { setBarcode(e.target.value); setBarcodeFormat(null); }}
+              onChange={(e) => {
+                lookupId.current++;
+                setBarcode(e.target.value);
+                setBarcodeFormat(null);
+                setMissingBarcode(null);
+                setResult(null);
+                setError(null);
+                setLoading(false);
+              }}
               inputMode="text"
               placeholder="GTIN hoặc GS1 Digital Link..."
             />
@@ -207,10 +231,10 @@ export function BarcodeScanPanel() {
         {error ? <p className="error">{error}</p> : null}
       </section>
 
-      {productMissing ? (
-        <ProductLabelRecovery
-          barcode={barcode}
-          onConfirmed={() => void lookup(barcode, barcodeFormat)}
+      {missingBarcode ? (
+        <ProductLabelRecovery key={missingBarcode}
+          barcode={missingBarcode}
+          onConfirmed={() => void lookup(missingBarcode, barcodeFormat)}
         />
       ) : null}
 
@@ -227,7 +251,7 @@ export function BarcodeScanPanel() {
                 Mở trang chi tiết để xem pantry, so sánh và chat với AI.
               </p>
             </div>
-            <Link className="button" href={`/product/${result.product.barcode}`}>
+            <Link className="button" href={`/product/${result.product.barcode}${result.product.version_id ? "?version=" + result.product.version_id : ""}`}>
               Xem chi tiết
             </Link>
           </section>

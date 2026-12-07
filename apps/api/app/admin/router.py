@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from hashlib import sha256
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -10,6 +11,8 @@ from app.core.models import (
     AdminOperationAudit,
     DataPipelineRun,
     LabelOcrEvaluationRun,
+    LabelProposal,
+    ProductCache,
     ProductLabelExtraction,
     RagDocument,
     RagEvaluationRun,
@@ -19,13 +22,16 @@ from app.core.security import audit_safe_payload, require_admin
 from app.data.orchestration import run_knowledge_release_pipeline
 from app.data.quality import build_data_quality_report
 from app.observability.snapshot import build_observability_snapshot
+from app.products.catalog import catalog_lock, snapshot, version_id
 from app.products.label_ocr.benchmark import evaluate_label_pipeline
+from app.products.service import product_to_schema, upsert_product
 from app.rag.benchmark import load_core_benchmark
 from app.rag.evaluation import compare_evaluation_metrics, evaluate_cases
 from app.rag.gate import GateDecision
 from app.rag.pipeline import rollback_release
 from app.rag.release_control import KnowledgeReleaseControl
-from app.rag.service import has_prompt_injection_risk, validate_metadata
+from app.rag.service import has_prompt_injection_risk, load_documents, validate_metadata
+from app.schemas.products import LabelReview
 from app.schemas.rag import (
     AdminDocumentIn,
     AdminDocumentOut,
@@ -55,17 +61,18 @@ async def create_document(
         raise HTTPException(status_code=422, detail={"missing_metadata": missing})
     if has_prompt_injection_risk(request.content):
         raise HTTPException(status_code=422, detail="Document appears to contain prompt injection text.")
+    await catalog_lock(session, "rag-source:" + request.filename)
     existing = await session.scalar(select(RagDocument).where(RagDocument.filename == request.filename))
-    if existing is not None:
+    if existing is not None and existing.status != "withdrawn":
         raise HTTPException(status_code=409, detail="A document with this filename already exists.")
-    document = RagDocument(
-        title=request.title,
-        filename=request.filename,
-        metadata_json=request.metadata,
-        content=request.content,
-        content_hash=sha256(request.content.encode()).hexdigest(),
-        status=request.metadata.get("status", "approved"),
-    )
+    document = existing or RagDocument(filename=request.filename)
+    if existing:
+        document.version += 1
+    document.title = request.title
+    document.metadata_json = request.metadata
+    document.content = request.content
+    document.content_hash = sha256(request.content.encode()).hexdigest()
+    document.status = request.metadata.get("status", "approved")
     session.add(document)
     session.add(
         AdminOperationAudit(
@@ -93,7 +100,21 @@ async def list_documents(
     session: AsyncSession = Depends(get_session),
 ) -> list[AdminDocumentOut]:
     result = await session.execute(select(RagDocument).order_by(RagDocument.created_at.desc()))
-    return [
+    stored = list(result.scalars().all())
+    filenames = {document.filename for document in stored}
+    bundled = [
+        AdminDocumentOut(
+            id="bundled-" + doc.filename,
+            filename=doc.filename,
+            title=doc.title,
+            metadata=doc.metadata,
+            content=doc.body,
+            status=doc.metadata.get("status", "approved"),
+        )
+        for doc in load_documents()
+        if doc.filename not in filenames
+    ]
+    return bundled + [
         AdminDocumentOut(
             id=document.id,
             filename=document.filename,
@@ -104,8 +125,32 @@ async def list_documents(
             content_hash=document.content_hash,
             version=document.version,
         )
-        for document in result.scalars().all()
+        for document in stored
+        if document.content
     ]
+
+
+@router.post("/documents/{document_id}/withdraw", status_code=204)
+async def withdraw_document(
+    document_id: str, _: None = Depends(require_admin), session: AsyncSession = Depends(get_session)
+) -> None:
+    document = await session.get(RagDocument, document_id)
+    if document is None and document_id.startswith("bundled-"):
+        source = next((doc for doc in load_documents() if "bundled-" + doc.filename == document_id), None)
+        if source is not None:
+            await catalog_lock(session, "rag-source:" + source.filename)
+            document = await session.scalar(select(RagDocument).where(RagDocument.filename == source.filename))
+            if document is None:
+                document = RagDocument(
+                    filename=source.filename, title=source.title, metadata_json=source.metadata, content=source.body
+                )
+                session.add(document)
+    if document is None:
+        raise HTTPException(404, "Document not found.")
+    if document.status != "withdrawn":
+        document.status = "withdrawn"
+        session.add(AdminOperationAudit(operation="document.withdraw", payload={"filename": document.filename}))
+        await session.commit()
 
 
 @router.delete("/documents/{document_id}", status_code=204)
@@ -117,7 +162,10 @@ async def delete_document(
     document = await session.get(RagDocument, document_id)
     if document is None:
         raise HTTPException(status_code=404, detail="Document not found.")
-    await session.delete(document)
+    # Keep a withdrawal record so active releases cannot serve a removed source.
+    document.content = ""
+    document.content_hash = None
+    document.status = "withdrawn"
     session.add(
         AdminOperationAudit(
             operation="document.delete",
@@ -392,7 +440,10 @@ async def label_ocr_dashboard(
         "latest_evaluation": _label_evaluation_out(latest) if latest else None,
         "production": {
             "extraction_count": len(extractions),
-            "confirmed_count": sum(extraction.status == "confirmed" for extraction in extractions),
+            "confirmed_count": sum(
+                extraction.status in {"confirmed", "pending_review", "approved", "rejected"}
+                for extraction in extractions
+            ),
             "mean_confidence": round(
                 sum(extraction.confidence for extraction in extractions) / max(1, len(extractions)), 4
             ),
@@ -463,3 +514,64 @@ def _label_evaluation_out(run: LabelOcrEvaluationRun) -> dict:
 
 async def _run_gate(session: AsyncSession, release_id: str) -> GateDecision:
     return await KnowledgeReleaseControl(session).evaluate(release_id)
+
+
+@router.get("/label-proposals")
+async def pending_labels(_: None = Depends(require_admin), session: AsyncSession = Depends(get_session)) -> list[dict]:
+    proposals = (
+        await session.scalars(
+            select(LabelProposal).where(LabelProposal.status == "pending").order_by(LabelProposal.created_at).limit(100)
+        )
+    ).all()
+    result = []
+    for row in proposals:
+        extraction = await session.get(ProductLabelExtraction, row.id)
+        current = await session.get(ProductCache, row.barcode)
+        result.append(
+            {
+                "id": row.id,
+                "barcode": row.barcode,
+                "payload": row.payload,
+                "current": product_to_schema(current) if current else None,
+                "current_version": version_id(snapshot(current)) if current else None,
+                "base_version": row.base_version,
+                "raw_text": extraction.raw_text,
+                "issues": extraction.validation_issues,
+            }
+        )
+    return result
+
+
+@router.post("/label-proposals/{proposal_id}")
+async def review_label(
+    proposal_id: str,
+    decision: LabelReview,
+    _: None = Depends(require_admin),
+    session: AsyncSession = Depends(get_session),
+) -> dict:
+    proposal = await session.get(LabelProposal, proposal_id)
+    if not proposal:
+        raise HTTPException(404, "Không tìm thấy đề nghị.")
+    await catalog_lock(session, proposal.barcode)
+    await session.refresh(proposal)
+    target = "approved" if decision.approve else "rejected"
+    if proposal.status == target:
+        return {"status": target}
+    if proposal.status != "pending":
+        raise HTTPException(409, "Đề nghị đã được duyệt.")
+    if decision.approve:
+        current = await session.get(ProductCache, proposal.barcode, populate_existing=True)
+        if (version_id(snapshot(current)) if current else None) != decision.current_version:
+            raise HTTPException(409, "Dữ liệu vừa thay đổi. Vui lòng tải lại để đối chiếu.")
+        payload = {**proposal.payload, "source": "package_ocr_reviewed"}
+        await upsert_product(session, payload, commit=False)
+    proposal.status = target
+    proposal.reason = decision.reason
+    proposal.reviewed_at = datetime.now(UTC).replace(tzinfo=None)
+    extraction = await session.get(ProductLabelExtraction, proposal_id)
+    extraction.status = target
+    session.add(
+        AdminOperationAudit(operation="label." + target, payload={"proposal": proposal_id, "reason": decision.reason})
+    )
+    await session.commit()
+    return {"status": target}

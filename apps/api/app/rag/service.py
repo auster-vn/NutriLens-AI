@@ -1,9 +1,11 @@
 import json
 import re
 from dataclasses import dataclass
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from app.products.scoring import DISCLAIMER
+from app.rag.text import fold_vietnamese
 from app.rag.text import tokenize as analyze_tokens
 from app.schemas.rag import ChatResponse, Citation
 
@@ -78,6 +80,24 @@ def tokenize(text: str) -> set[str]:
     return set(analyze_tokens(text))
 
 
+def is_nutrition_question(question: str) -> bool:
+    plain = fold_vietnamese(question)
+    if re.search(r"\b(chi duong|duong (di|den)|sua (xe|may)|xo vai)\b", plain):
+        return False
+    return bool(set(analyze_tokens(question, expand_aliases=True)) & NUTRITION_TERMS)
+
+
+def source_is_current(metadata: dict, *, on: date | None = None) -> bool:
+    day = on or datetime.now(UTC).date()
+    try:
+        return (
+            metadata.get("status") == "approved"
+            and date.fromisoformat(metadata["effective_from"]) <= day < date.fromisoformat(metadata["expires_at"])
+        )
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
 def parse_document(path: Path) -> KnowledgeDocument:
     text = path.read_text(encoding="utf-8")
     metadata: dict = {}
@@ -111,8 +131,7 @@ def answer_question(
     additional_documents: list[KnowledgeDocument] | None = None,
 ) -> ChatResponse:
     passages = _rank_passages(question, additional_documents)
-    query_tokens = tokenize(question)
-    if not query_tokens & NUTRITION_TERMS:
+    if not is_nutrition_question(question):
         passages = []
     if passages and passages[0].score < 4:
         passages = []
@@ -150,12 +169,12 @@ def answer_question(
 
 
 def classify_route(question: str, barcode: str | None = None) -> str:
-    lowered = question.lower()
-    product_terms = {"sản phẩm này", "barcode", "allergen", "dị ứng", "nutri-score"}
-    concept_terms = {"là gì", "nghĩa là", "vì sao", "hướng dẫn", "khuyến nghị", "cao có sao"}
+    lowered = fold_vietnamese(question)
+    product_terms = {"san pham nay", "mon nay", "barcode", "allergen", "di ung", "nutri-score"}
+    concept_terms = {"la gi", "nghia la", "vi sao", "huong dan", "khuyen nghi", "cao co sao"}
     if barcode:
         return "mixed"
-    has_product = bool(barcode) or any(term in lowered for term in product_terms)
+    has_product = any(term in lowered for term in product_terms)
     has_concept = any(term in lowered for term in concept_terms)
     if has_product and has_concept:
         return "mixed"
@@ -173,6 +192,8 @@ def _rank_passages(
     documents_by_filename = {document.filename: document for document in load_documents()}
     documents_by_filename.update({document.filename: document for document in additional_documents or []})
     for doc in documents_by_filename.values():
+        if not source_is_current(doc.metadata):
+            continue
         domain_tokens = tokenize(" ".join(doc.metadata.get("domains", [])) + " " + doc.title)
         for paragraph in _paragraphs(doc.body):
             paragraph_tokens = set(analyze_tokens(paragraph, remove_stop_words=True))

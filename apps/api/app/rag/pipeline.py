@@ -1,8 +1,9 @@
+import json
 from datetime import UTC, datetime
 from hashlib import sha256
 from time import perf_counter
 
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -10,7 +11,7 @@ from app.core.models import DataPipelineRun, RagChunk, RagDocument, RagRelease
 from app.rag.chunking import chunk_document
 from app.rag.contracts import IndexedChunk, SourceDocument
 from app.rag.embeddings import create_embedding_provider
-from app.rag.service import has_prompt_injection_risk, load_documents, validate_metadata
+from app.rag.service import has_prompt_injection_risk, load_documents, source_is_current, validate_metadata
 
 
 async def collect_approved_sources(session: AsyncSession) -> list[SourceDocument]:
@@ -23,16 +24,49 @@ async def collect_approved_sources(session: AsyncSession) -> list[SourceDocument
         )
         for document in load_documents()
     }
-    result = await session.execute(select(RagDocument).where(RagDocument.status == "approved"))
+    result = await session.execute(select(RagDocument))
     for document in result.scalars().all():
+        if document.status in {"withdrawn", "retired"}:
+            sources.pop(document.filename, None)
+            continue
+        if document.status != "approved":
+            continue
         sources[document.filename] = SourceDocument(
             filename=document.filename,
             title=document.title,
             body=document.content,
-            metadata=document.metadata_json or {},
+            metadata={**(document.metadata_json or {}), "document_version": document.version},
             document_id=document.id,
         )
     return list(sources.values())
+
+
+async def unavailable_sources(session: AsyncSession, snapshots: dict[str, dict]) -> set[str]:
+    if not snapshots:
+        return set()
+    rows = await session.execute(
+        select(RagDocument.filename, RagDocument.status, RagDocument.metadata_json, RagDocument.version).where(
+            RagDocument.filename.in_(snapshots)
+        )
+    )
+    return {
+        name
+        for name, status, metadata, version in rows
+        if status in {"withdrawn", "retired"}
+        or (status == "approved" and not source_is_current(metadata or {}))
+        or (version > 1 and snapshots[name].get("document_version") != version)
+    }
+
+
+async def _check_release_sources(session: AsyncSession, release: RagRelease) -> None:
+    rows = await session.execute(
+        select(RagChunk.source_filename, RagChunk.metadata_json).where(RagChunk.release_id == release.id)
+    )
+    metadata = dict(rows.all())
+    expired = {name for name, values in metadata.items() if not source_is_current(values or {})}
+    expired.update(await unavailable_sources(session, metadata))
+    if expired:
+        raise ValueError("Knowledge sources require review: " + ", ".join(sorted(expired)))
 
 
 async def ingest_knowledge_release(
@@ -57,6 +91,7 @@ async def ingest_knowledge_release(
     session.add(run)
     await session.commit()
     await session.refresh(run)
+    run_id = run.id
     started = perf_counter()
     try:
         sources = await collect_approved_sources(session)
@@ -67,6 +102,8 @@ async def ingest_knowledge_release(
             missing = validate_metadata(source.metadata)
             if missing:
                 rejections.append({"filename": source.filename, "reason": "missing_metadata", "fields": missing})
+            elif not source_is_current(source.metadata):
+                rejections.append({"filename": source.filename, "reason": "outside_approval_period"})
             elif has_prompt_injection_risk(source.body):
                 rejections.append({"filename": source.filename, "reason": "prompt_injection_risk"})
             elif not source.body.strip():
@@ -97,7 +134,11 @@ async def ingest_knowledge_release(
         embeddings = [reusable.get(draft.content_hash) or next(generated) for draft in drafts]
         reused_embedding_count = sum(draft.content_hash in reusable for draft in drafts)
         manifest_material = "\n".join(
-            f"{source.filename}:{sha256(source.body.encode()).hexdigest()}"
+            json.dumps(
+                [source.filename, source.title, source.metadata, sha256(source.body.encode()).hexdigest()],
+                ensure_ascii=False,
+                sort_keys=True,
+            )
             for source in sorted(accepted, key=lambda item: item.filename)
         )
         manifest_hash = sha256((manifest_material + repr(sorted(config.items()))).encode()).hexdigest()
@@ -154,39 +195,49 @@ async def ingest_knowledge_release(
             "generated_embedding_count": len(drafts) - reused_embedding_count,
             "duration_ms": round((perf_counter() - started) * 1000, 2),
         }
-        run.finished_at = datetime.now(UTC)
+        run.finished_at = datetime.now(UTC).replace(tzinfo=None)
         await session.commit()
         await session.refresh(release)
         return release
     except Exception as exc:
         await session.rollback()
-        persisted_run = await session.get(DataPipelineRun, run.id)
+        persisted_run = await session.get(DataPipelineRun, run_id)
         if persisted_run is not None:
             persisted_run.status = "failed"
             persisted_run.error_message = str(exc)[:1000]
-            persisted_run.finished_at = datetime.now(UTC)
+            persisted_run.finished_at = datetime.now(UTC).replace(tzinfo=None)
             persisted_run.metrics_json = {"duration_ms": round((perf_counter() - started) * 1000, 2)}
             await session.commit()
         raise
 
 
+async def _lock_publication(session: AsyncSession) -> None:
+    if session.get_bind().dialect.name == "postgresql":
+        await session.execute(text("SELECT pg_advisory_xact_lock(hashtext('nutrilens_knowledge_release'))"))
+    elif session.get_bind().dialect.name == "sqlite":
+        await session.execute(text("UPDATE rag_releases SET status = status WHERE 0"))
+
+
 async def _activate_release(session: AsyncSession, release_id: str) -> RagRelease:
-    release = await session.get(RagRelease, release_id)
+    await _lock_publication(session)
+    release = await session.get(RagRelease, release_id, populate_existing=True)
     if release is None:
         raise ValueError("Knowledge release not found.")
     if release.status not in {"draft", "retired"}:
         return release
+    await _check_release_sources(session, release)
     result = await session.execute(select(RagRelease).where(RagRelease.status == "published"))
     for current in result.scalars().all():
         current.status = "retired"
     release.status = "published"
-    release.published_at = datetime.now(UTC)
+    release.published_at = datetime.now(UTC).replace(tzinfo=None)
     await session.commit()
     await session.refresh(release)
     return release
 
 
 async def rollback_release(session: AsyncSession) -> RagRelease:
+    await _lock_publication(session)
     current = await session.scalar(select(RagRelease).where(RagRelease.status == "published"))
     candidates = await session.execute(
         select(RagRelease)
@@ -197,10 +248,11 @@ async def rollback_release(session: AsyncSession) -> RagRelease:
     target = candidates.scalar_one_or_none()
     if target is None:
         raise ValueError("No retired release is available for rollback.")
+    await _check_release_sources(session, target)
     if current is not None:
         current.status = "retired"
     target.status = "published"
-    target.published_at = datetime.now(UTC)
+    target.published_at = datetime.now(UTC).replace(tzinfo=None)
     await session.commit()
     await session.refresh(target)
     return target

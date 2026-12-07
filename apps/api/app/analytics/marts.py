@@ -2,7 +2,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.analytics.definitions import semantic_catalog
-from app.core.models import DataPipelineRun, ProductCache, RagAnswerAudit, ScanHistory
+from app.core.models import DataPipelineRun, ProductCache, RagAnswerAudit, ScanHistory, ScanOutcome
 
 
 async def build_analytics_marts(session: AsyncSession) -> dict:
@@ -10,6 +10,7 @@ async def build_analytics_marts(session: AsyncSession) -> dict:
         "semantic_catalog": semantic_catalog(),
         "fct_rag_daily": await _rag_daily(session),
         "fct_scan_daily": await _scan_daily(session),
+        "pilot_scan_daily": await _scan_outcomes(session),
         "fct_pipeline_daily": await _pipeline_daily(session),
         "mart_product_quality": await _product_quality(session),
     }
@@ -39,6 +40,30 @@ async def _rag_daily(session: AsyncSession) -> list[dict]:
             "citation_coverage": round(float(row.citation_coverage or 0), 4),
         }
         for row in rows
+    ]
+
+
+async def _scan_outcomes(session: AsyncSession) -> list[dict]:
+    day = func.date(ScanOutcome.created_at)
+    rows = await session.execute(
+        select(
+            day,
+            func.count(),
+            func.count().filter(ScanOutcome.outcome == "useful"),
+            func.count().filter(ScanOutcome.outcome == "not_found"),
+        )
+        .group_by(day)
+        .order_by(day.desc())
+    )
+    return [
+        {
+            "day": str(day),
+            "valid_scans": total,
+            "useful_scans": useful,
+            "not_found": missing,
+            "useful_rate": round(useful / total, 4),
+        }
+        for day, total, useful, missing in rows
     ]
 
 
@@ -90,7 +115,7 @@ async def _product_quality(session: AsyncSession) -> dict:
             select(
                 func.count(ProductCache.barcode),
                 func.avg(ProductCache.completeness_score),
-                func.sum(case((ProductCache.completeness_score >= 0.8, 1), else_=0)),
+                func.sum(case((ProductCache.completeness_score >= 80.0, 1), else_=0)),
                 func.sum(case((ProductCache.nutriscore.is_(None), 1), else_=0)),
             )
         )

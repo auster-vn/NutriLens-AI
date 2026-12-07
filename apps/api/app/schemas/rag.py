@@ -28,9 +28,11 @@ class RagSearchOut(BaseModel):
 class ChatRequest(BaseModel):
     question: str
     barcode: str | None = None
+    version: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 class ChatResponse(BaseModel):
+    product_evidence: dict | None = None
     route: str
     answer: str
     citations: list[Citation]

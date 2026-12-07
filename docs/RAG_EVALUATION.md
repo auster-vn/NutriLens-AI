@@ -38,3 +38,7 @@ npm run data:evaluate
 Evaluation writes `rag_evaluation_runs` with the release ID, dataset hash, aggregate metrics, and per-case sources/routes/latency. Candidate drafts are evaluated before publish. The release gate requires perfect routing and abstention, minimum retrieval/fact metrics, and bounded p95 latency; its full decision is persisted in release metrics. Evaluation comparison reports per-metric deltas and regressions against a baseline run.
 
 Each case belongs to an explicit or inferred slice. Evaluation Runs persist per-slice quality, Wilson confidence intervals, Retrieval Experiment traces, and trend deltas against the previous run with the same dataset hash.
+
+The core benchmark now takes the barcode and product snapshot only from each case's input. Product cases also check the actual label source, version, stated value, unit and basis. Required product facts must all pass. Recall@3 uses only the first three citations. The Vietnamese regression pairs include accented and unaccented wording and an out-of-domain control.
+
+Feature-hash v4 changes query features. Build and evaluate a new knowledge release before switching the pilot to v4. A source is eligible from its effective date up to the start of its expiry date in UTC. An administrator can withdraw a source from the document list. Serving checks published snapshots against withdrawals and expiry, including after rollback.

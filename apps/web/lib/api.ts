@@ -29,12 +29,17 @@ export type TdeeResult = {
 };
 
 export type Product = {
+  version_id?: string;
+  verified_at?: string | null;
+  stale?: boolean;
+  label_fields?: Record<string, Record<string, unknown>>;
   barcode: string;
   name?: string | null;
   brand?: string | null;
   categories: string[];
   ingredients_text?: string | null;
   allergens: string[];
+  traces?: string[];
   additives: string[];
   nutriments: Record<string, unknown>;
   nutriscore?: string | null;
@@ -66,6 +71,7 @@ export type LabelExtraction = {
   raw_text: string;
   ingredients_text?: string | null;
   allergens: string[];
+  traces?: string[];
   additives: string[];
   nutriments: Record<string, number>;
   confidence: number;

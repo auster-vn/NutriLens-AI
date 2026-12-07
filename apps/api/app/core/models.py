@@ -5,7 +5,7 @@ from uuid import uuid4
 
 from sqlalchemy import Boolean, Date, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
-from sqlalchemy.types import JSON
+from sqlalchemy.types import JSON, LargeBinary
 
 
 class Base(DeclarativeBase):
@@ -276,4 +276,50 @@ class LabelOcrEvaluationRun(Base):
     metrics_json: Mapped[dict] = mapped_column(JSON, default=dict)
     case_results: Mapped[list[dict]] = mapped_column(JSON, default=list)
     readiness_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class ScanOutcome(Base):
+    __tablename__ = "scan_outcomes"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    outcome: Mapped[str] = mapped_column(String(24))
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), index=True)
+
+
+class ProductVersion(Base):
+    __tablename__ = "product_versions"
+
+    id: Mapped[str] = mapped_column(String(64), primary_key=True)
+    barcode: Mapped[str] = mapped_column(String(32), index=True)
+    payload: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+
+class LabelProposal(Base):
+    __tablename__ = "label_proposals"
+
+    id: Mapped[str] = mapped_column(ForeignKey("product_label_extractions.id"), primary_key=True)
+    barcode: Mapped[str] = mapped_column(String(32), index=True)
+    owner_key: Mapped[str] = mapped_column(String(80), index=True)
+    base_version: Mapped[str | None] = mapped_column(String(64))
+    payload: Mapped[dict] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(24), default="pending", index=True)
+    reason: Mapped[str | None] = mapped_column(Text)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
+
+class LabelJob(Base):
+    __tablename__ = "label_jobs"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
+    owner: Mapped[str] = mapped_column(String(96), index=True)
+    user_id: Mapped[str | None] = mapped_column(String(36))
+    barcode: Mapped[str] = mapped_column(String(32))
+    mime: Mapped[str] = mapped_column(String(32))
+    image: Mapped[bytes | None] = mapped_column(LargeBinary)
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    lease_until: Mapped[datetime | None] = mapped_column(DateTime)
+    result_id: Mapped[str | None] = mapped_column(ForeignKey("product_label_extractions.id"))
+    error: Mapped[str | None] = mapped_column(String(512))
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())

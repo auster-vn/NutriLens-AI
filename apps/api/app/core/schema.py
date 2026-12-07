@@ -2,7 +2,7 @@ import logging
 
 from app.core.models import Base
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 SQLITE_COMPAT_MIGRATIONS = [
     "alter table product_cache add column raw_summary JSON",
@@ -92,3 +92,7 @@ async def initialize_schema(engine: AsyncEngine, database_url: str) -> None:
         elif database_url.startswith("postgresql"):
             for statement in POSTGRES_VECTOR_BOOTSTRAP:
                 await connection.execute(text(statement))
+    from app.products.catalog import migrate_confirmed_labels
+
+    async with AsyncSession(engine) as session:
+        await migrate_confirmed_labels(session)

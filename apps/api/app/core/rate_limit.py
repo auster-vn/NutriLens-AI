@@ -25,7 +25,7 @@ def classify_request(request: Request) -> str | None:
         return "auth"
     if path == "/api/products/scan" and method == "POST":
         return "scan"
-    if path == "/api/products/label-extractions" and method == "POST":
+    if path in {"/api/products/label-extractions", "/api/products/label-jobs"} and method == "POST":
         return "label_ocr"
     if path == "/api/chat/stream" and method == "POST":
         return "chat"

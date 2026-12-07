@@ -1,0 +1,13 @@
+nutrilens:
+  target: staging
+  outputs:
+    staging:
+      type: postgres
+      host: "{{ env_var('PGHOST') }}"
+      port: "{{ env_var('PGPORT', '5432') | int }}"
+      user: "{{ env_var('PGUSER') }}"
+      password: "{{ env_var('DBT_ENV_SECRET_PGPASSWORD') }}"
+      dbname: "{{ env_var('PGDATABASE') }}"
+      schema: nutrilens_analytics
+      sslmode: "{{ env_var('PGSSLMODE', 'require') }}"
+      threads: 2

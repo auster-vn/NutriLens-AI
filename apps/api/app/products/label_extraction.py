@@ -6,7 +6,7 @@ from dataclasses import dataclass, field
 
 from app.core.config import get_settings
 from app.products.label_ocr.contracts import ExtractedField, OcrDocument, OcrWord, PreprocessingMetadata
-from app.products.label_ocr.ingredients import parse_ingredients
+from app.products.label_ocr.ingredients import declared_allergens, parse_ingredients
 from app.products.label_ocr.layout import classify_blocks
 from app.products.label_ocr.nutrition import parse_nutrition_table, validate_nutriments
 from app.products.label_ocr.preprocessing import LabelImageError, preprocess_image
@@ -19,7 +19,7 @@ from app.products.label_ocr.providers import (
 )
 from PIL import Image
 
-EXTRACTOR_VERSION = "document-ai-v2"
+EXTRACTOR_VERSION = "document-ai-v4"
 __all__ = ["LabelImageError", "OcrUnavailableError"]
 
 
@@ -44,10 +44,11 @@ class LabelExtractionResult:
     ingredient_entities: list[dict] = field(default_factory=list)
     fields: dict[str, dict] = field(default_factory=dict)
     blocks: list[dict] = field(default_factory=list)
+    traces: list[str] = field(default_factory=list)
 
 
 async def extract_label(image_bytes: bytes) -> tuple[OcrResult, LabelExtractionResult]:
-    preprocessed = preprocess_image(image_bytes)
+    preprocessed = await asyncio.to_thread(preprocess_image, image_bytes)
     settings = get_settings()
     if preprocessed.metadata.quality_score < settings.label_ocr_quality_threshold:
         reasons = ", ".join(preprocessed.metadata.quality_issues)
@@ -77,7 +78,7 @@ async def extract_label(image_bytes: bytes) -> tuple[OcrResult, LabelExtractionR
                     }
                 )
         if candidates:
-            documents.append(max(candidates, key=lambda item: (item.confidence, len(item.words))))
+            documents.append(max(candidates, key=_variant_quality))
     if not documents:
         raise OcrUnavailableError("No OCR provider could read the label image.")
     document, provider_agreement = reconcile_documents(documents)
@@ -95,6 +96,12 @@ async def extract_label(image_bytes: bytes) -> tuple[OcrResult, LabelExtractionR
     )
 
 
+def _variant_quality(document: OcrDocument) -> tuple[int, int, float, int]:
+    values, fields = parse_nutrition_table(document, classify_blocks(document), {})
+    valid_values = sum(0 <= value <= 100 or key.startswith("energy-") for key, value in values.items())
+    return valid_values, len(fields), document.confidence, len(document.words)
+
+
 def parse_document(
     document: OcrDocument,
     provider_agreement: dict[int, float] | None = None,
@@ -103,11 +110,16 @@ def parse_document(
     provider_agreement = provider_agreement or {index: 1.0 for index in range(len(document.words))}
     blocks = classify_blocks(document)
     ingredient_field, entities, allergens, additives = parse_ingredients(document, blocks, provider_agreement)
+    declared, possible = declared_allergens(blocks)
+    allergens = sorted(set(allergens) | declared)
     nutriments, nutrition_fields = parse_nutrition_table(document, blocks, provider_agreement)
     fields: dict[str, ExtractedField] = dict(nutrition_fields)
     if ingredient_field:
         fields[ingredient_field.key] = ingredient_field
     issues = validate_nutriments(nutriments)
+    for observation in nutrition_fields.values():
+        if observation.value is None:
+            issues.append(f"Cần xác minh đơn vị, mẫu số hoặc giới hạn của {observation.key.split('_')[0]}.")
     if preprocessing:
         issues.extend(_quality_messages(preprocessing))
     if ingredient_field is None:
@@ -130,6 +142,7 @@ def parse_document(
         ingredient_entities=[entity.as_dict() for entity in entities],
         fields={key: value.as_dict() for key, value in fields.items()},
         blocks=[block.as_dict() for block in blocks],
+        traces=sorted(possible.difference(allergens)),
     )
 
 

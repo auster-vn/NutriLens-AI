@@ -12,6 +12,13 @@ class MetricDefinition:
 
 METRICS = (
     MetricDefinition(
+        "useful_scan_rate",
+        "day",
+        "Scans showing a sourced value with a known basis divided by all valid barcode submissions.",
+        "product",
+        "5m",
+    ),
+    MetricDefinition(
         "citation_coverage", "day, route", "Share of RAG answers with at least one citation.", "rag", "5m"
     ),
     MetricDefinition("abstention_rate", "day, route", "Share of RAG answers that abstained.", "rag", "5m"),

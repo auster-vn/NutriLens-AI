@@ -38,11 +38,24 @@ Bảo quản nơi khô ráo""",
 
 def test_parse_label_reports_impossible_nutrition_values():
     result = parse_label_text(
-        "Ingredients: water, sugar\nNutrition\nCarbohydrate 10 g\nSugars 20 g\nFat 4 g\nSaturated fat 8 g",
+        "Ingredients: water, sugar\nNutrition per 100 g\nCarbohydrate 10 g\nSugars 20 g\nFat 4 g\nSaturated fat 8 g",
     )
 
     assert "Đường lớn hơn tổng carbohydrate." in result.validation_issues
     assert "Chất béo bão hòa lớn hơn tổng chất béo." in result.validation_issues
+
+
+@pytest.mark.parametrize(("label", "present", "possible"), [
+    ("Thành phần: nước\nCó chứa sữa", ["milk"], []),
+    ("Thành phần: nước\nCó thể chứa sữa", [], ["milk"]),
+    ("Thành phần: nước", [], []),
+    ("Ingredients: oats. May contain milk.", [], ["milk"]),
+    ("Contains peanuts. May contain milk.", ["peanut"], ["milk"]),
+])
+def test_allergen_statements_keep_their_certainty(label, present, possible):
+    result = parse_label_text(label)
+    assert result.allergens == present
+    assert result.traces == possible
 
 
 @pytest.fixture
@@ -114,8 +127,43 @@ async def test_label_extraction_and_confirmation_flow(api_client: AsyncClient, m
     )
     assert confirmation_response.status_code == 200
     product = confirmation_response.json()
-    assert product["source"] == "package_ocr_user_confirmed"
+    assert product["source"] == "package_ocr_private"
     assert product["name"] == "Oat Drink"
+    barcode = product["barcode"]
+    version = product["version_id"]
+    assert (await api_client.get(f"/api/products/{barcode}")).json()["version_id"] == version
+    chat = await api_client.post("/api/chat/stream", json={"barcode": barcode, "version": version, "question": "Đạm bao nhiêu?"})
+    assert chat.status_code == 200 and "4 g/100 g" in chat.json()["answer"]
+    assert chat.json()["product_evidence"]["version"] == version
+    confirm_path = f"/api/products/label-extractions/{extraction['id']}/confirm"
+    import json
+    initial = json.loads(confirmation_response.request.content)
+    assert (await api_client.post(confirm_path, json=initial)).json()["version_id"] == version
+    assert (await api_client.post(confirm_path, json={**initial, "name": "Khác"})).status_code == 409
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://testserver") as other:
+        assert (await other.get(f"/api/products/{barcode}", params={"version": version})).status_code == 409
+        assert (await other.post(confirm_path, json=initial)).status_code == 403
+        admin = {"X-Admin-Key": "dev-admin-key"}
+        rows = (await other.get("/api/admin/label-proposals", headers=admin)).json()
+        assert len(rows) == 1 and rows[0]["current_version"] is None
+        review = {"approve": True, "reason": "Đối chiếu bao bì", "current_version": None}
+        review_path = "/api/admin/label-proposals/" + rows[0]["id"]
+        assert (await other.post(review_path, headers=admin, json={**review, "current_version": "a"*64})).status_code == 409
+        assert (await other.post(review_path, headers=admin, json=review)).json()["status"] == "approved"
+        assert (await other.post(review_path, headers=admin, json=review)).json()["status"] == "approved"
+        approved = (await other.get(f"/api/products/{barcode}")).json()
+        assert approved["source"] == "package_ocr_reviewed"
+        assert approved["version_id"] != version
+        assert (await other.get(f"/api/products/{barcode}/summary", params={"version": version})).status_code == 409
+        own_view = (await api_client.get(f"/api/products/{barcode}/summary", params={"version": version})).json()
+        assert own_view["product"]["version_id"] == version
+        comparison = await api_client.post("/api/products/compare", json={
+            "barcode_a": barcode, "version_a": version, "barcode_b": barcode, "version_b": approved["version_id"],
+        })
+        assert comparison.json()["product_a"]["product"]["version_id"] == version
+        assert comparison.json()["product_b"]["product"]["version_id"] == approved["version_id"]
+
 
 
 async def test_label_upload_rejects_oversized_files(api_client: AsyncClient):
@@ -144,7 +192,7 @@ async def test_confirmed_ocr_product_is_not_refetched_from_open_food_facts(
     session_override = app.dependency_overrides[get_session]
     session_iterator = session_override()
     session = await anext(session_iterator)
-    session.add(ProductCache(barcode="96385074", name="Verified label", source="package_ocr_user_confirmed"))
+    session.add(ProductCache(barcode="96385074", name="Verified label", source="package_ocr_reviewed"))
     await session.commit()
 
     async def fail_fetch(_: str):
@@ -154,3 +202,19 @@ async def test_confirmed_ocr_product_is_not_refetched_from_open_food_facts(
     product = await get_or_fetch_product(session, "96385074")
     assert product.name == "Verified label"
     await session_iterator.aclose()
+
+
+@pytest.mark.parametrize(("heading", "line", "expected"), [
+    ("Per serving (30 g)", "Sugars 6 g", {"sugars_100g": 20}),
+    ("Per serving", "Sugars 6 g", {}),
+    ("Per serving (0 g)", "Sugars 6 g", {}),
+    ("Per 100 ml", "Sugars 6 g", {"sugars_100ml": 6}),
+    ("Nutrition", "Sugars 6 g", {}),
+    ("Per 100 g", "Sugars <0,5 g", {}),
+    ("Per 100 g", "Sugars 0 g", {"sugars_100g": 0}),
+])
+def test_label_basis_controls_quantitative_comparison(heading, line, expected):
+    parsed = parse_label_text(heading + "\n" + line)
+    assert parsed.nutriments == expected
+    field = next(iter(parsed.fields.values()))
+    assert field["raw_value"] and field["basis"]

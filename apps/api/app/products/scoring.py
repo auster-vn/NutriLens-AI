@@ -42,6 +42,7 @@ def score_product(
     nutriscore: str | None,
     user_profile: UserProfileInput,
     ingredients_text: str | None = None,
+    traces: list[str] | None = None,
 ) -> ProductScoreOut:
     score = 70
     warnings: list[str] = []
@@ -108,6 +109,9 @@ def score_product(
     profile_allergies = _normalized_tokens(user_profile.allergies)
     product_allergens = _normalized_tokens(allergens)
     matched_allergens = sorted(profile_allergies & product_allergens)
+    possible_allergens = sorted((profile_allergies & _normalized_tokens(traces or [])) - product_allergens)
+    if possible_allergens:
+        warnings.append("Nhãn ghi có thể chứa chất gây dị ứng trong hồ sơ: " + ", ".join(possible_allergens) + ".")
     if matched_allergens:
         score -= 35
         warnings.append("Có chất gây dị ứng trùng với hồ sơ: " + ", ".join(matched_allergens) + ".")
