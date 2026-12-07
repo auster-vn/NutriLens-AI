@@ -97,6 +97,9 @@ a { color: inherit; text-decoration: none; }
 h1, h2, h3, h4, p { margin-top: 0; }
 button, input, select, textarea { font: inherit; }
 
+/* The preview feedback iframe is blocked by the app's frame policy. */
+body > div[data-netlify-site-id][data-netlify-deploy-id] { display: none !important; }
+
 /* ─── Scrollbar ──────────────────────────────────────────────── */
 ::-webkit-scrollbar { width: 5px; height: 5px; }
 ::-webkit-scrollbar-track { background: transparent; }
