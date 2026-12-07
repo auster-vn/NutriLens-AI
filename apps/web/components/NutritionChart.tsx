@@ -9,6 +9,8 @@ type NutritionDatum = {
   b?: number | null;
 };
 
+const tooltipStyle = { backgroundColor: "var(--panel-solid)", borderColor: "var(--line)", color: "var(--ink)", borderRadius: 8 };
+
 export function NutritionChart({ data, mode = "single" }: { data: NutritionDatum[]; mode?: "single" | "compare" }) {
   const clean = data.map((item) => ({
     ...item,
@@ -23,16 +25,16 @@ export function NutritionChart({ data, mode = "single" }: { data: NutritionDatum
           <CartesianGrid strokeDasharray="3 3" stroke="var(--line)" />
           {mode === "single" ? (
             <>
-              <XAxis type="number" />
-              <YAxis dataKey="label" type="category" width={110} />
-              <Tooltip />
+              <XAxis stroke="var(--muted)" type="number" />
+              <YAxis stroke="var(--muted)" dataKey="label" type="category" width={110} />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "var(--bg-2)" }} />
               <Bar dataKey="value" fill="var(--accent)" radius={[0, 6, 6, 0]} />
             </>
           ) : (
             <>
-              <XAxis dataKey="label" />
-              <YAxis />
-              <Tooltip />
+              <XAxis stroke="var(--muted)" dataKey="label" />
+              <YAxis stroke="var(--muted)" />
+              <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "var(--bg-2)" }} />
               <Bar dataKey="a" name="Product A" fill="var(--accent)" radius={[6, 6, 0, 0]} />
               <Bar dataKey="b" name="Product B" fill="var(--accent-2)" radius={[6, 6, 0, 0]} />
             </>

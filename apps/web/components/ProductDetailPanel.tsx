@@ -100,7 +100,7 @@ export function ProductDetailPanel({ barcode }: { barcode: string }) {
         <div
           style={{
             display: "flex", alignItems: "center", gap: 8, padding: "10px 16px",
-            background: "var(--good-bg)", border: "1px solid rgba(16,185,129,0.25)",
+            background: "var(--good-bg)", border: "1px solid var(--line-solid)",
             borderRadius: "var(--r)", color: "var(--good)", fontSize: 13.5, fontWeight: 600,
           }}
         >

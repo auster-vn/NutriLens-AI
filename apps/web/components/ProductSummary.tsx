@@ -83,7 +83,7 @@ export function ProductSummary({ data }: { data: ProductWithScore }) {
                 <span style={{
                   display: "inline-flex", alignItems: "center",
                   padding: "3px 10px", borderRadius: "var(--r-sm)",
-                  background: "var(--green-light)", color: "var(--green)",
+                  background: "var(--accent-soft)", color: "var(--accent)",
                   fontSize: 12, fontWeight: 700,
                 }}>
                   Nutri-Score: {product.nutriscore.toUpperCase()}

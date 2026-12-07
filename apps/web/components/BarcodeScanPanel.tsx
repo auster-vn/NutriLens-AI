@@ -219,7 +219,7 @@ export function BarcodeScanPanel() {
         <>
           <section
             className="card toolbar"
-            style={{ justifyContent: "space-between", background: "var(--green-light)", borderColor: "rgba(16,185,129,0.25)" }}
+            style={{ justifyContent: "space-between", background: "var(--accent-soft)", borderColor: "var(--line-solid)" }}
           >
             <div>
               <p className="eyebrow" style={{ marginBottom: 2 }}>Quét hoàn tất</p>
@@ -238,7 +238,7 @@ export function BarcodeScanPanel() {
       {/* History */}
       <section className="card">
         <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
-          <History size={16} style={{ color: "var(--green)" }} />
+          <History size={16} style={{ color: "var(--accent)" }} />
           <h2 style={{ margin: 0 }}>Lịch sử quét</h2>
         </div>
         <ScanHistoryPanel refreshKey={historyVersion} />

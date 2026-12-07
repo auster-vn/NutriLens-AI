@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, FlaskConical, ScanLine, TrendingUp, Shield, Zap } from "lucide-react";
+import { ArrowRight, ScanLine, TrendingUp, Shield, Zap } from "lucide-react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { apiFetch, toUserMessage } from "@/lib/api";
+import { WelcomePanel } from "./WelcomePanel";
 import { useAuth } from "./AuthProvider";
 
 type Dashboard = {
@@ -20,9 +21,9 @@ type Dashboard = {
 };
 
 const colors: Record<string, string> = {
-  low:    "#10b981",
-  medium: "#f59e0b",
-  high:   "#ef4444",
+  low:    "var(--good)",
+  medium: "var(--warn)",
+  high:   "var(--danger)",
 };
 
 const riskLabels: Record<string, string> = {
@@ -37,7 +38,7 @@ function ScoreClass(score: number | null | undefined) {
 }
 
 export function DashboardPanel() {
-  const { user, loading, enterDemo } = useAuth();
+  const { user } = useAuth();
   const [data, setData] = useState<Dashboard | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -50,58 +51,7 @@ export function DashboardPanel() {
       );
   }, [user]);
 
-  if (loading) {
-    return <div className="page dashboard-page workspace-skeleton" aria-label="Đang tải tổng quan" aria-busy="true">
-      <div className="skeleton-line wide" />
-      <div className="skeleton-line medium" />
-      <section className="metric-grid skeleton-metrics">{Array.from({ length: 4 }, (_, index) => <div className="metric" key={index}><div className="skeleton-line short" /><div className="skeleton-line medium" /></div>)}</section>
-      <section className="dashboard-grid"><div className="card skeleton-block" /><div className="card skeleton-block" /></section>
-    </div>;
-  }
-
-  /* ── Welcome / Hero ── */
-  if (!user) {
-    return (
-      <div className="workspace-welcome animate-fade-in">
-        <section>
-          <p className="eyebrow">NutriLens AI Workspace</p>
-          <h1>Quét thực phẩm. Hiểu nhãn dinh dưỡng. Xây dựng thói quen tốt hơn.</h1>
-          <p className="muted" style={{ marginTop: 14, marginBottom: 28 }}>
-            Mở không gian làm việc demo với lịch sử quét, kế hoạch bữa ăn, yêu thích và trợ lý dinh dưỡng AI.
-          </p>
-          <div className="toolbar">
-            <button className="button" onClick={() => void enterDemo()}>
-              <FlaskConical size={16} />
-              Mở demo workspace
-            </button>
-            <Link className="button secondary" href="/scan">
-              <ScanLine size={16} />
-              Quét không cần tài khoản
-            </Link>
-          </div>
-        </section>
-
-        <section className="workflow-strip" aria-label="Quy trình">
-          <div>
-            <b>01</b>
-            <span>Chụp mã vạch</span>
-          </div>
-          <div>
-            <b>02</b>
-            <span>Chấm điểm theo mục tiêu</span>
-          </div>
-          <div>
-            <b>03</b>
-            <span>Theo dõi &amp; lập kế hoạch</span>
-          </div>
-          <div>
-            <b>04</b>
-            <span>Xem phân tích sâu</span>
-          </div>
-        </section>
-      </div>
-    );
-  }
+  if (!user) return <WelcomePanel />;
 
   if (error)
     return <p className="error" style={{ padding: 20 }}>{error}</p>;
@@ -116,7 +66,7 @@ export function DashboardPanel() {
       <div className="header">
         <div>
           <p className="eyebrow">Thông tin dinh dưỡng cá nhân</p>
-          <h1>Chào lại, {user.display_name} 👋</h1>
+          <h1>Chào lại, {user.display_name}</h1>
           <p className="muted">Tổng quan về quyết định sản phẩm và tủ đồ của bạn.</p>
         </div>
         <Link className="button" href="/scan">
@@ -164,9 +114,11 @@ export function DashboardPanel() {
                     ))}
                   </Pie>
                   <Tooltip
+                    itemStyle={{ color: "var(--ink)" }}
                     formatter={(value, name) => [value, riskLabels[name as string] ?? name]}
                     contentStyle={{
                       background: "var(--panel-solid)",
+                      color: "var(--ink)",
                       border: "1px solid var(--line-solid)",
                       borderRadius: "var(--r)",
                       fontSize: 13,

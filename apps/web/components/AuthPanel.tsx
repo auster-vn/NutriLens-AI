@@ -48,20 +48,20 @@ export function AuthPanel() {
       {/* Left – intro */}
       <section className="auth-intro">
         <p className="eyebrow">Không gian làm việc dinh dưỡng cá nhân</p>
-        <h1>Quyết định sản phẩm, tủ đồ và thông tin chi tiết của bạn.</h1>
+        <h1>Góc dinh dưỡng của riêng bạn.</h1>
 
         <div style={{ display: "grid", gap: 14, maxWidth: 440 }}>
           {[
-            { icon: ShieldCheck, label: "Bảo mật HttpOnly session & Argon2" },
+            { icon: ShieldCheck, label: "Lưu lịch sử quét trong tài khoản cá nhân" },
             { icon: Leaf, label: "Phân tích thành phần dinh dưỡng thực phẩm" },
-            { icon: Zap,  label: "Trả lời tức thì từ trợ lý AI được trích dẫn" },
+            { icon: Zap,  label: "Hỏi trợ lý dinh dưỡng và xem nguồn trích dẫn" },
           ].map(({ icon: Icon, label }) => (
             <div key={label} style={{ display: "flex", alignItems: "center", gap: 12 }}>
               <div style={{
                 width: 36, height: 36, borderRadius: "var(--r)",
-                background: "rgba(16,185,129,0.10)",
+                background: "var(--accent-soft)",
                 display: "grid", placeItems: "center",
-                color: "var(--green)", flexShrink: 0,
+                color: "var(--accent)", flexShrink: 0,
               }}>
                 <Icon size={17} />
               </div>
@@ -70,11 +70,6 @@ export function AuthPanel() {
           ))}
         </div>
 
-        <div className="auth-proof">
-          <span>HttpOnly session</span>
-          <span>Argon2 hashing</span>
-          <span>Dữ liệu cách ly</span>
-        </div>
       </section>
 
       {/* Right – form */}

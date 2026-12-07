@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Send, Bot, User, Clock, BookOpen } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowUp, Barcode, Sprout, User, Clock, BookOpen, MessageCircle } from "lucide-react";
 import { apiFetch, toUserMessage } from "@/lib/api";
 
 type ChatResult = {
@@ -41,11 +41,14 @@ const suggestions = [
 ];
 
 export function ChatPanel() {
-  const [question, setQuestion] = useState("Ăn trứng có tốt không?");
+  const [question, setQuestion] = useState("");
   const [barcode, setBarcode] = useState("");
   const [messages, setMessages] = useState<Message[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  const [showBarcode, setShowBarcode] = useState(false);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -53,6 +56,7 @@ export function ChatPanel() {
     if (linked) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setBarcode(linked);
+      setShowBarcode(true);
       setQuestion("Sản phẩm này có phù hợp với mục tiêu của tôi không?");
     }
   }, []);
@@ -60,7 +64,7 @@ export function ChatPanel() {
   async function ask() {
     setError(null);
     const asked = question.trim();
-    if (!asked) return;
+    if (!asked || loading) return;
     setLoading(true);
     setMessages((cur) => [...cur, { role: "user", content: asked }]);
     try {
@@ -90,80 +94,21 @@ export function ChatPanel() {
   }
 
   function handleKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) void ask();
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      void ask();
+    }
   }
 
   return (
-    <div className="page animate-slide-up">
-      {/* Header */}
-      <div className="header">
-        <div>
-          <p className="eyebrow">Trợ lý được trích dẫn</p>
-          <h1>Hỏi về dinh dưỡng</h1>
-          <p className="muted">
-            Câu trả lời trích dẫn từ kho kiến thức đã được xác minh. AI sẽ từ chối khi không đủ bằng chứng.
-          </p>
-        </div>
-      </div>
+    <div className="page chat-page">
+      <header className="chat-heading">
+        <div className="chat-mark"><Sprout size={28} strokeWidth={1.5} /></div>
+        <h1>Hỏi về dinh dưỡng</h1>
+        <p className="muted">Khám phá thực phẩm và nhãn dinh dưỡng qua câu trả lời có trích dẫn.</p>
+      </header>
 
-      {/* Input card */}
-      <section className="card" style={{ display: "grid", gap: 14 }}>
-        {/* Quick suggestions */}
-        {messages.length === 0 && (
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-            {suggestions.map((s) => (
-              <button
-                key={s}
-                className="button secondary"
-                style={{ fontSize: 12.5, minHeight: 30, padding: "0 12px" }}
-                onClick={() => setQuestion(s)}
-              >
-                {s}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <label className="field">
-          <span>Câu hỏi của bạn</span>
-          <textarea
-            value={question}
-            onChange={(e) => setQuestion(e.target.value)}
-            onKeyDown={handleKey}
-            placeholder="Đặt câu hỏi về dinh dưỡng, thành phần, hoặc sản phẩm cụ thể…"
-            style={{ minHeight: 80 }}
-          />
-        </label>
-
-        <div className="toolbar" style={{ justifyContent: "space-between" }}>
-          <label className="field" style={{ flex: "1 1 180px" }}>
-            <span>Mã vạch sản phẩm (tuỳ chọn)</span>
-            <input
-              value={barcode}
-              onChange={(e) => setBarcode(e.target.value)}
-              placeholder="e.g. 737628064502"
-            />
-          </label>
-          <button
-            className="button"
-            onClick={ask}
-            disabled={loading || !question.trim()}
-            style={{ alignSelf: "flex-end", minWidth: 110 }}
-          >
-            <Send size={15} />
-            {loading ? "Đang hỏi…" : "Gửi câu hỏi"}
-          </button>
-        </div>
-
-        <p className="muted" style={{ fontSize: 11.5, margin: 0 }}>
-          Ctrl+Enter để gửi nhanh
-        </p>
-
-        {error ? <p className="error">{error}</p> : null}
-      </section>
-
-      {/* Messages */}
-      <section style={{ display: "grid", gap: 12 }}>
+      <section className="chat-thread" role="log" aria-label="Cuộc trò chuyện" aria-live="polite">
         {messages.map((message, index) => (
           <article
             className={`card message ${message.role}`}
@@ -171,18 +116,8 @@ export function ChatPanel() {
           >
             {/* Role header */}
             <div className="toolbar" style={{ marginBottom: 10, gap: 8 }}>
-              <div style={{
-                width: 30, height: 30, borderRadius: "50%",
-                display: "grid", placeItems: "center",
-                background: message.role === "user"
-                  ? "rgba(59,130,246,0.12)"
-                  : "rgba(16,185,129,0.12)",
-                color: message.role === "user" ? "var(--blue)" : "var(--green)",
-                flexShrink: 0,
-              }}>
-                {message.role === "user"
-                  ? <User size={14} />
-                  : <Bot size={14} />}
+              <div className="message-icon">
+                {message.role === "user" ? <User size={15} /> : <Sprout size={16} />}
               </div>
 
               <span className="message-role-badge">
@@ -211,7 +146,7 @@ export function ChatPanel() {
             {message.citations?.length ? (
               <div style={{ marginTop: 16 }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 8 }}>
-                  <BookOpen size={13} style={{ color: "var(--green)" }} />
+                  <BookOpen size={13} style={{ color: "var(--accent)" }} />
                   <h3 style={{ margin: 0, fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.07em", color: "var(--muted)" }}>
                     Nguồn trích dẫn
                   </h3>
@@ -251,8 +186,8 @@ export function ChatPanel() {
 
         {loading ? (
           <div className="card" style={{ padding: "20px", display: "flex", alignItems: "center", gap: 12 }}>
-            <div style={{ width: 30, height: 30, borderRadius: "50%", background: "var(--green-light)", display: "grid", placeItems: "center", color: "var(--green)" }}>
-              <Bot size={14} />
+            <div style={{ width: 30, height: 30, borderRadius: "50%", background: "var(--accent-soft)", display: "grid", placeItems: "center", color: "var(--accent)" }}>
+              <Sprout size={15} />
             </div>
             <p className="muted" style={{ margin: 0, fontSize: 13 }}>
               NutriLens AI đang truy xuất kiến thức…
@@ -260,6 +195,34 @@ export function ChatPanel() {
           </div>
         ) : null}
       </section>
+      <form className="chat-composer" onSubmit={(event) => { event.preventDefault(); void ask(); }}>
+        <label className="sr-only" htmlFor="nutrition-question">Câu hỏi của bạn</label>
+        <textarea id="nutrition-question" ref={inputRef} value={question} disabled={loading}
+          onChange={(event) => setQuestion(event.target.value)} onKeyDown={handleKey}
+          placeholder="Bạn muốn hỏi gì về dinh dưỡng?" />
+        {showBarcode && <label className="field barcode-field" id="barcode-context">
+          <span>Mã vạch sản phẩm (tuỳ chọn)</span>
+          <input value={barcode} onChange={(event) => setBarcode(event.target.value)} placeholder="Ví dụ: 737628064502" />
+        </label>}
+        <div className="composer-actions">
+          <button type="button" className="context-toggle" aria-expanded={showBarcode} aria-controls="barcode-context"
+            onClick={() => setShowBarcode(!showBarcode)}>
+            <Barcode size={17} />{barcode ? `Mã vạch · ${barcode}` : "Mã vạch sản phẩm"}
+          </button>
+          <button className="button send-button" type="submit" disabled={loading || !question.trim()} aria-label="Gửi câu hỏi" title="Gửi câu hỏi (Ctrl/⌘ + Enter)">
+            <ArrowUp size={20} />
+          </button>
+        </div>
+        {error && <p role="alert" className="error">{error}</p>}
+      </form>
+      {messages.length === 0 && (
+        <div className="chat-suggestions" aria-label="Câu hỏi gợi ý">
+          {suggestions.map((suggestion) => <button key={suggestion} type="button"
+            onClick={() => { setQuestion(suggestion); inputRef.current?.focus(); }}>
+            <MessageCircle size={15} />{suggestion}
+          </button>)}
+        </div>
+      )}
     </div>
   );
 }
