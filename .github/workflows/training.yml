@@ -4,10 +4,16 @@ on:
     branches: [quality/vietnamese-label-recovery, main]
     paths:
       - '.github/workflows/training.yml'
+      - '.github/scripts/public_checkpoints.py'
+      - 'apps/api/app/rag/**'
+      - 'apps/api/app/products/label_ocr/package_reader.py'
+      - 'apps/api/app/products/label_ocr/install_latin_model.py'
+      - 'data/benchmarks/pilot_label_photos.json'
       - 'tools/train_passage_ranker.py'
       - 'tools/calibrate_label_reader.py'
       - 'tools/training_session.py'
-      - 'tests/evaluation/pilot_vi_dev.jsonl'
+      - 'tests/evaluation/*.jsonl'
+      - 'tests/evaluation/pilot_vi_catalog.json'
       - 'apps/api/data/nutrition_knowledge/**'
   workflow_dispatch:
     inputs:
@@ -23,6 +29,8 @@ jobs:
   train:
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    permissions:
+      contents: write
     strategy:
       fail-fast: false
       matrix:
@@ -30,10 +38,13 @@ jobs:
     env:
       PYTHONPATH: apps/api
       TASK: ${{ matrix.task }}
+      TAG: training-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.task }}
       OMP_NUM_THREADS: '1'
       OPENBLAS_NUM_THREADS: '1'
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -53,17 +64,34 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [[ "$RESUME" =~ ^[0-9]+-[0-9]+$ ]]
-          gh release download "training-$RESUME-$TASK" --dir sessions
-          (cd sessions && sha256sum --check SHA256SUMS)
-      - name: Train or evaluate from the last committed step
+          python .github/scripts/public_checkpoints.py restore "$TASK" "training-$RESUME-$TASK" "sessions/$TASK.sqlite"
+      - name: Train with recoverable off-runner checkpoints
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          gh release create "$TAG" --target "$GITHUB_SHA" --title "$TAG" --prerelease --latest=false \
+            --notes "Versioned numerical checkpoints for public benchmarks. Use the most recent progress asset if the final manifest is absent."
+          supervise=(python .github/scripts/public_checkpoints.py run "$TASK" "$TAG" "sessions/$TASK.sqlite")
           if [[ "$TASK" == ranker ]]; then
-            python tools/train_passage_ranker.py --session sessions/ranker.sqlite
+            "${supervise[@]}" python tools/train_passage_ranker.py --session sessions/ranker.sqlite
           elif [[ "$TASK" == ocr-fit ]]; then
-            python tools/calibrate_label_reader.py fit --model "$RUNNER_TEMP/latin.onnx" --cache "$RUNNER_TEMP/labels" --session sessions/ocr-fit.sqlite
+            "${supervise[@]}" python tools/calibrate_label_reader.py fit --model "$RUNNER_TEMP/latin.onnx" --cache "$RUNNER_TEMP/labels" --session sessions/ocr-fit.sqlite
           else
-            python tools/calibrate_label_reader.py test --threshold 0.997 --model "$RUNNER_TEMP/latin.onnx" --cache "$RUNNER_TEMP/labels" --session sessions/ocr-test.sqlite
+            "${supervise[@]}" python tools/calibrate_label_reader.py test --threshold 0.997 --model "$RUNNER_TEMP/latin.onnx" --cache "$RUNNER_TEMP/labels" --session sessions/ocr-test.sqlite
           fi
+      - name: Verify recovery from the hosted progress copy
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python .github/scripts/public_checkpoints.py restore "$TASK" "$TAG" "$RUNNER_TEMP/recovered.sqlite"
+          python - <<'PYTHON'
+          import os, sqlite3
+          from pathlib import Path
+          def entries(path):
+              with sqlite3.connect(path) as db:
+                  return list(db.execute("SELECT key, payload FROM entries ORDER BY key"))
+          assert entries(Path("sessions", os.environ["TASK"] + ".sqlite")) == entries(Path(os.environ["RUNNER_TEMP"], "recovered.sqlite"))
+          PYTHON
       - name: Seal the latest committed training state
         if: always()
         run: |
@@ -94,10 +122,13 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           path: checkpoints
-          pattern: training-${{ github.run_id }}-${{ github.run_attempt }}-*
+          pattern: training-${{ github.run_id }}-*-*
       - name: Keep verified checkpoints after Actions artifacts expire
         env:
           GH_TOKEN: ${{ github.token }}
@@ -109,7 +140,7 @@ jobs:
           for folder in "${bundles[@]}"; do
             tag=$(basename "$folder")
             (cd "$folder" && sha256sum --check SHA256SUMS)
-            gh release create "$tag" "$folder"/*.sqlite "$folder/SHA256SUMS" \
-              --target "$GITHUB_SHA" --title "$tag" --notes "Numerical checkpoints for the versioned public NutriLens benchmarks. The result entry is present only for completed runs." \
-              --prerelease --latest=false
+            task="${tag#training-${GITHUB_RUN_ID}-}"
+            task="${task#*-}"
+            python .github/scripts/public_checkpoints.py seal "$task" "$tag" "$folder/$task.sqlite"
           done
