@@ -69,6 +69,40 @@ def test_bbox_nutrition_parser_selects_per_100g_column_over_serving_and_dv():
     assert result.nutriments["proteins_100g"] == 8
     assert result.fields["proteins_100g"]["source_bbox"] == (480, 90, 500, 112)
 
+    without_hundred = [w for w in words if not (w.line_id == 3 and 470 <= w.bbox[0] <= 510)]
+    assert parse_document(_document(without_hundred)).nutriments == {}
+    limited_serving = [OcrWord("<3", w.confidence, w.bbox, w.provider, w.block_id, w.line_id)
+                       if w.text == "3" else w for w in without_hundred]
+    assert "proteins_100g" not in parse_document(_document(limited_serving)).fields
+    assert parse_label_text("Serving 100 g %DV\nProtein 3 g 16%").nutriments == {}
+
+
+@pytest.mark.parametrize(("line", "qualifier", "raw"), [
+    ("Chất đạm 5,3 – 9,8 g", "range", "5,3 – 9,8 g"),
+    ("Protein 5.3g to 9.8g", "range", "5.3g to 9.8g"),
+    ("Protein (g) ≥ 6", "≥", "≥6"),
+    ("Protein ≈4g", "≈", "≈4 g"),
+    ("Protein 3 đến 5 g trên 100 g", "range", "3 đến 5 g"),
+])
+def test_printed_nutrition_bounds_require_review(line, qualifier, raw):
+    result = parse_label_text("Dinh dưỡng trong 100 g\n" + line)
+    field = result.fields["proteins_100g"]
+    assert result.nutriments == {} and field["value"] is None
+    assert field["raw_value"] == raw and field["qualifier"] == qualifier
+    assert field["basis"] == "100g" and field["source_bbox"]
+
+
+def test_parenthetical_nutrient_unit_belongs_to_number_on_same_row():
+    parsed = parse_label_text("Dinh dưỡng trong 100 ml\nChất đạm (g) 2,5\nNatri (mg) 25")
+    assert parsed.nutriments == {"proteins_100ml": 2.5, "sodium_100ml": 0.025}
+    assert parse_label_text("Nutrition per 100 g\nProtein (g) 3 6").nutriments == {}
+
+
+def test_vietnamese_plain_serving_header_uses_declared_volume():
+    parsed = parse_label_text("Khau phan: 180 ml\nNăng lượng 130 kcal\nHydrat cacbon 25 g\nNatri 88,9 mg")
+    assert parsed.nutriments == {"energy-kcal_100ml": 72.2222, "carbohydrates_100ml": 13.8889, "sodium_100ml": 0.0494}
+    assert parsed.fields["sodium_100ml"]["serving_size"] == 180
+
 
 def test_nested_ingredient_parser_preserves_children_and_percentages():
     entities = parse_ingredient_list("chocolate (đường, cacao, sữa 12%), bột mì")
