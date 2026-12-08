@@ -21,6 +21,7 @@ from app.products.label_ocr.providers import (
 from PIL import Image
 
 EXTRACTOR_VERSION = "document-ai-v6"
+_package_slot = asyncio.Semaphore(1)
 __all__ = ["LabelImageError", "OcrUnavailableError"]
 
 
@@ -51,9 +52,10 @@ class LabelExtractionResult:
 async def extract_label(image_bytes: bytes) -> tuple[OcrResult, LabelExtractionResult]:
     settings = get_settings()
     if settings.label_ocr_latin_model:
-        original, metadata = await asyncio.to_thread(package_image, image_bytes)
-        _check_quality(metadata, settings.label_ocr_quality_threshold)
-        document = await asyncio.to_thread(read_package, original, settings.label_ocr_latin_model)
+        async with _package_slot:
+            original, metadata = await asyncio.to_thread(package_image, image_bytes)
+            _check_quality(metadata, settings.label_ocr_quality_threshold)
+            document = await asyncio.to_thread(read_package, original, settings.label_ocr_latin_model)
         if document and document.words:
             parsed = parse_document(document, preprocessing=metadata)
             # Every neural observation remains a draft until its row and

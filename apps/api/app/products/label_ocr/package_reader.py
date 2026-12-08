@@ -12,11 +12,15 @@ from PIL import Image
 
 @lru_cache(maxsize=1)
 def _recognizer(model_path: str):
+    import cv2
     from rapidocr_onnxruntime import RapidOCR
 
     if not Path(model_path).is_file():
         raise FileNotFoundError("The Latin recognition model has not been installed")
-    return RapidOCR(rec_model_path=model_path, intra_op_num_threads=1, inter_op_num_threads=1)
+    cv2.setNumThreads(1)
+    return RapidOCR(
+        rec_model_path=model_path, intra_op_num_threads=1, inter_op_num_threads=1, det_limit_type="max", rec_batch_num=1
+    )
 
 
 # The adapter keeps mutable inference state. Queued and synchronous uploads

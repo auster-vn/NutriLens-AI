@@ -15,7 +15,7 @@ class LabelImageError(ValueError):
 
 
 def preprocess_image(image_bytes: bytes) -> PreprocessedImage:
-    source = load_oriented_image(image_bytes)
+    source, _ = load_oriented_image(image_bytes)
     original_width, original_height = source.size
     source.thumbnail((2400, 2400))
     rgb = np.asarray(source.convert("RGB"))
@@ -35,9 +35,7 @@ def preprocess_image(image_bytes: bytes) -> PreprocessedImage:
 
 
 def package_image(image_bytes: bytes) -> tuple[Image.Image, PreprocessingMetadata]:
-    image = load_oriented_image(image_bytes)
-    original = image.size
-    image.thumbnail((2000, 2000))
+    image, original = load_oriented_image(image_bytes, max_side=832)
     # A small luminance sample keeps the quality check inexpensive. The
     # original coordinate frame is preserved for comparison on the web.
     sample = image.convert("L")
@@ -55,22 +53,27 @@ def package_image(image_bytes: bytes) -> tuple[Image.Image, PreprocessingMetadat
         blur_score=round(blur, 2),
         quality_issues=issues,
         quality_score=round(max(0.0, 1 - 0.16 * len(issues)), 3),
-        transforms=["exif_transpose", "resize_max_2000"],
+        transforms=["exif_transpose", "resize_max_832"],
     )
     return image, metadata
 
 
-def load_oriented_image(image_bytes: bytes) -> Image.Image:
+def load_oriented_image(image_bytes: bytes, max_side: int | None = None) -> tuple[Image.Image, tuple[int, int]]:
     if not image_bytes:
         raise LabelImageError("The label image is empty.")
     try:
         image = Image.open(io.BytesIO(image_bytes))
         if image.width * image.height > MAX_IMAGE_PIXELS:
             raise LabelImageError("The label image resolution is too large.")
+        orientation = image.getexif().get(274, 1)
+        original = image.size[::-1] if orientation in (5, 6, 7, 8) else image.size
+        if max_side:
+            image.draft("RGB", (max_side, max_side))
+            image.thumbnail((max_side, max_side))
         image.load()
     except (UnidentifiedImageError, OSError) as exc:
         raise LabelImageError("The uploaded file is not a valid image.") from exc
-    return ImageOps.exif_transpose(image)
+    return ImageOps.exif_transpose(image), original
 
 
 def _opencv_pipeline(
