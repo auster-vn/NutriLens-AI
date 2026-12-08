@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Check, FileText, ImageUp, LoaderCircle } from "lucide-react";
+import { draftKey, readDraft, type LabelDraft } from "@/lib/label-draft";
+import { useAuth } from "./AuthProvider";
 import { ApiError, apiFetch, toUserMessage, type LabelExtraction, type Product } from "@/lib/api";
 
 const NUTRIENT_FIELDS = [
@@ -22,6 +24,11 @@ type Props = {
 };
 
 export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
+  const { user, loading: loadingUser } = useAuth();
+  const owner = user?.id ?? "guest";
+  const [draftOwner, setDraftOwner] = useState("");
+  const [draftNotice, setDraftNotice] = useState("");
+  const importRef = useRef<HTMLInputElement | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [extraction, setExtraction] = useState<LabelExtraction | null>(null);
   const [name, setName] = useState("");
@@ -44,7 +51,24 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
   const [progress, setProgress] = useState("");
   const storageKey = "nutrilens.labelJob." + barcode;
 
-  function applyResult(result: LabelExtraction) {
+  const fillDraft = useCallback((draft: LabelDraft) => {
+    setName(draft.name);
+    setBrand(draft.brand);
+    setIngredients(draft.ingredients);
+    setAllergens(draft.allergens);
+    setTraces(draft.traces);
+    setAdditives(draft.additives);
+    setNutriments(draft.nutriments);
+    setBasis(draft.basis);
+    setReviewed(draft.reviewed);
+    setConsent(false);
+  }, []);
+
+  const applyResult = useCallback((result: LabelExtraction, currentOwner: string) => {
+    setDraftOwner(currentOwner);
+    setDraftNotice("");
+    setName("");
+    setBrand("");
     setExtraction(result);
     setReviewed([]);
     setConsent(false);
@@ -54,6 +78,54 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
     setTraces(result.ocr_provider === "rapidocr-latin" ? "" : (result.traces ?? []).join(", "));
     setAdditives(result.additives.join(", "));
     setNutriments(result.nutriments);
+    try {
+      const saved = localStorage.getItem(draftKey(currentOwner, result));
+      if (saved) {
+        fillDraft(readDraft(saved, result));
+        setDraftNotice("Đã khôi phục các mục đã nhập trên thiết bị này.");
+      }
+    } catch {
+      setDraftNotice("Không đọc được bản nháp trên thiết bị. Bạn có thể mở bản sao từ tệp.");
+    }
+  }, [fillDraft]);
+
+  const draft = useMemo<LabelDraft | null>(() => extraction && ({
+    format: 1, barcode: extraction.barcode, imageHash: extraction.image_sha256 ?? "", extractionId: extraction.id,
+    name, brand, ingredients, allergens, traces, additives, basis, nutriments, reviewed
+  }), [extraction, name, brand, ingredients, allergens, traces, additives, basis, nutriments, reviewed]);
+
+  useEffect(() => {
+    if (!extraction || !draft || loadingUser || draftOwner !== owner) return;
+    try {
+      localStorage.setItem(draftKey(owner, extraction), JSON.stringify(draft));
+    } catch {
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setDraftNotice("Thiết bị không lưu được bản nháp. Bạn có thể tải bản sao xuống.");
+    }
+  }, [extraction, draft, loadingUser, owner, draftOwner]);
+
+  function downloadDraft() {
+    if (!draft) return;
+    const data = new Blob([JSON.stringify(draft, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(data);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "NutriLens-" + barcode + "-nhan.json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  async function importDraft(file?: File) {
+    if (!file || !extraction) return;
+    try {
+      if (file.size > 600000) throw new Error("Tệp bản sao quá lớn.");
+      fillDraft(readDraft(await file.text(), extraction));
+      setDraftNotice("Đã mở bản sao. Hãy đối chiếu lại trước khi xác nhận.");
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error && !(err instanceof SyntaxError) ? err.message : "Không đọc được tệp bản sao.");
+    }
+    if (importRef.current) importRef.current.value = "";
   }
 
   useEffect(() => {
@@ -62,7 +134,7 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
   }, [storageKey]);
 
   useEffect(() => {
-    if (!job) return;
+    if (!job || loadingUser) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout>;
     let failures = 0;
@@ -72,7 +144,7 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
         if (cancelled) return;
         failures = 0;
         if (state.result) {
-          applyResult(state.result);
+          applyResult(state.result, owner);
           setProgress("");
           setProcessing(false);
           setJob(null);
@@ -92,7 +164,7 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
           return;
         }
         if (err instanceof ApiError && [403, 404].includes(err.status)) forgetJob(storageKey, barcode, job);
-        setError(toUserMessage(err, "Không tải được kết quả đọc nhãn."));
+        setError(err instanceof ApiError && err.status === 404 ? "Phiên đọc trên máy chủ đã hết. Hãy chọn lại đúng ảnh cũ để khôi phục bản nháp trên thiết bị." : toUserMessage(err, "Không tải được kết quả đọc nhãn."));
         setProcessing(false);
         setProgress("");
         setJob(null);
@@ -100,7 +172,7 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
     }
     void poll();
     return () => { cancelled = true; clearTimeout(timer); };
-  }, [job, storageKey, barcode]);
+  }, [job, storageKey, barcode, owner, loadingUser, applyResult]);
 
   useEffect(() => {
     if (!photo) return;
@@ -143,7 +215,7 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
         setProgress("Ảnh đang chờ xử lý.");
       } catch (err) {
         if (!(err instanceof ApiError) || err.status !== 404) throw err;
-        applyResult(await apiFetch<LabelExtraction>("/api/products/label-extractions", { method: "POST", body }));
+        applyResult(await apiFetch<LabelExtraction>("/api/products/label-extractions", { method: "POST", body }), owner);
         setPhoto(file);
         setProcessing(false);
       }
@@ -203,13 +275,13 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
         hidden
         onChange={(event) => void processImage(event.target.files?.[0])}
       />
-      <button className="button secondary" type="button" onClick={() => inputRef.current?.click()} disabled={processing || !!job}>
+      <button className="button secondary" type="button" onClick={() => inputRef.current?.click()} disabled={processing || !!job || loadingUser}>
         {processing ? <LoaderCircle className="spin" size={16} /> : <ImageUp size={16} />}
         {processing ? "Đang đọc và phân tích…" : extraction ? "Đọc ảnh khác" : "Chụp hoặc tải ảnh nhãn"}
       </button>
 
       {progress && <p role="status">{progress}</p>}
-      {extraction ? (
+      {extraction && draftOwner === owner ? (
         <div className="label-review">
           <div className="toolbar">
             <span className="badge">Độ tin cậy {Math.round(extraction.confidence * 100)}%</span>
@@ -274,6 +346,12 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
               ); })}
             </div>
           </div>
+          <div className="toolbar">
+            <button className="button secondary" type="button" onClick={downloadDraft}>Tải bản sao nhãn</button>
+            <button className="button secondary" type="button" onClick={() => importRef.current?.click()}>Mở bản sao nhãn</button>
+            <input ref={importRef} type="file" accept="application/json,.json" hidden onChange={e => void importDraft(e.target.files?.[0])} />
+          </div>
+          <p className="muted" role="status">{draftNotice || "Bản nháp được lưu trên thiết bị. Đọc lại cùng ảnh để khôi phục hoặc tải bản sao để dùng trên thiết bị khác."}</p>
           <details><summary>Văn bản OCR gốc</summary><pre className="ocr-raw">{extraction.raw_text}</pre></details>
           <label><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> Cho phép dùng dữ liệu nhãn đã duyệt để đánh giá OCR.</label>
           <p className="muted">Bạn có thể dùng nhãn ngay trong phiên này. Người duyệt sẽ đối chiếu trước khi chia sẻ với mọi người.</p>

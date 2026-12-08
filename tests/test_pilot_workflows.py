@@ -97,6 +97,10 @@ async def test_concurrent_refresh_reuses_fetch_and_preserves_prior_version(db, m
 
 
 async def test_two_contributors_and_simultaneous_reviews_publish_one_snapshot(db, monkeypatch):
+    # This test exercises simultaneous submissions from two contributors in isolation.
+    from collections import defaultdict, deque
+
+    monkeypatch.setattr("app.core.rate_limit._buckets", defaultdict(deque))
     code = "4006381333931"
 
     async def session_dependency():

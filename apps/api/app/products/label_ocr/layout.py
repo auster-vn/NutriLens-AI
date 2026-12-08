@@ -9,7 +9,9 @@ from app.rag.text import fold_vietnamese
 BLOCK_PATTERNS = {
     "ingredients": re.compile(r"thành\s*phần|ingredients?", re.I),
     "nutrition": re.compile(
-        r"dinh\s*(?:dưỡng|duong)|trung binh tren 100|nutrition|per\s+serving|serving\s+size|khẩu\s+phần"
+        r"\b(?:nahrwert\w*|valeurs? (?:nutritionnelles?|moyennes?)|voedingswaard\w*|apports? nutritionnels?)\b"
+        r"|\b(?:pour|pro|per|tr[eê]n|trong)\s*:?\s*100\s*(?:g|ml)\b|dinh\s*(?:dưỡng|duong)|trung binh tren 100"
+        r"|nutrition|per\s+serving|serving\s+size|khẩu\s+phần"
         r"|^(?:đường|natri|muối|chất\s+(?:xơ|đạm))\s*:?\s*<?\s*\d|per\s+100|sugars?|energy|năng\s*lượng|protein|chất\s*béo",
         re.I,
     ),

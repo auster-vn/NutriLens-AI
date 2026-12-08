@@ -209,3 +209,24 @@ def test_nutrient_with_inline_denominator(text, key, basis, size, normalized):
     assert observation["basis"] == basis and observation["serving_size"] == size
     assert observation["raw_value"] == ("<5 mg" if key.startswith("sodium") else "6 g")
     assert result.nutriments == ({} if normalized is None else {key: normalized})
+
+
+def test_imported_labels_keep_totals_separate_from_subrows():
+    from app.products.label_extraction import parse_label_text
+
+    parsed = parse_label_text(
+        "Valeurs moyennes pour 100 g\nÉnergie 418 kJ (100 kcal)\nGlucides 12 g\n"
+        "dont sucres 4 g\nAcides gras insaturés 3 g\nSel 0,5 g"
+    )
+    assert parsed.nutriments == {
+        "energy-kcal_100g": 100, "carbohydrates_100g": 12, "sugars_100g": 4, "salt_100g": 0.5
+    }
+    ambiguous = parse_label_text("Nutrition per 100 g\nPolyunsaturated fat 3 g\nAdded sugars 2 g")
+    assert ambiguous.nutriments == {}
+
+
+def test_accentless_table_header_does_not_turn_into_sugar():
+    from app.products.label_extraction import parse_label_text
+
+    parsed = parse_label_text("Dinh duong tren 100 g\nChat bot duong 12 g\nDuong 3 g\nChat beo 4 g")
+    assert parsed.nutriments == {"carbohydrates_100g": 12, "sugars_100g": 3, "fat_100g": 4}

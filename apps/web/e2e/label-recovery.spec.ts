@@ -52,6 +52,13 @@ test("a queued label survives reload and confirms against the scanned barcode", 
   await expect(page.getByRole("spinbutton", { name: /Protein/ })).toHaveValue("4");
   await page.getByLabel("Tên sản phẩm *").fill("Sữa yến mạch");
   await page.getByLabel("Thương hiệu").fill("Test");
+  await page.reload();
+  await expect(page.getByLabel("Tên sản phẩm *")).toHaveValue("Sữa yến mạch");
+  await expect(page.getByLabel("Thương hiệu")).toHaveValue("Test");
+  await expect(page.getByLabel("Đã đối chiếu số, đơn vị và khẩu phần")).toBeChecked();
+  const download = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Tải bản sao nhãn" }).click();
+  expect((await download).suggestedFilename()).toBe("NutriLens-" + barcode + "-nhan.json");
   await page.getByRole("button", { name: "Xác nhận dữ liệu sản phẩm" }).click();
   await expect(page.getByRole("heading", { name: "Sữa yến mạch" })).toBeVisible();
   await page.reload();

@@ -27,16 +27,22 @@ class Basis:
     column: float | None = None
 
 
+# Match folded text so OCR without accents still maps to the printed nutrient.
+# Some fat and sugar subrows are deliberately distinct from the reported totals.
+OTHER_SUBROW = re.compile(
+    r"unsaturat|insatur|ungesattig|onverzadig|khong bao hoa|chua bao hoa|trans[ -]?(?:fat|fett)|beo chuyen hoa"
+    r"|added sugars?|sucres? ajoutes?|duong bo sung|duong them"
+)
 KEY_PATTERNS: list[tuple[str, re.Pattern]] = [
-    ("saturated-fat_100g", re.compile(r"saturated|saturates|bão\s*hòa", re.I)),
-    ("carbohydrates_100g", re.compile(r"carbohydrat|cacbohydrat|bột\s*đường", re.I)),
-    ("sugars_100g", re.compile(r"sugars?|đường", re.I)),
-    ("proteins_100g", re.compile(r"proteins?|chất\s*đạm|\bđạm\b|\bchat\s*dam\b", re.I)),
-    ("fiber_100g", re.compile(r"fib(?:er|re)|chất\s*xơ", re.I)),
-    ("sodium_100g", re.compile(r"sodium|natri", re.I)),
-    ("salt_100g", re.compile(r"salt|muối", re.I)),
-    ("fat_100g", re.compile(r"(?:total\s*)?fat|chất\s*béo|\bchat\s*beo\b", re.I)),
-    ("energy-kcal_100g", re.compile(r"energy|năng\s*lượng|\bnang\s*(?:luong|ludng)\b", re.I)),
+    ("saturated-fat_100g", re.compile(r"\bsaturat|\bsatures?\b|gesattigt|verzadigd|bao\s*hoa")),
+    ("carbohydrates_100g", re.compile(r"carbohydrat|cacbohydrat|bot\s*duong|glucid|kohlenhydrat|koolhydrat")),
+    ("sugars_100g", re.compile(r"\bsugars?\b|\bduong\b|\bsucres?\b|\bzucker\b|\bsuikers?\b")),
+    ("proteins_100g", re.compile(r"\bproteines?\b|\bproteins?\b|\bdam\b|eiwei(?:ss|ß)|eiwitten")),
+    ("fiber_100g", re.compile(r"fib(?:er|re)|chat\s*xo|ballaststoff|\bvezels?\b")),
+    ("sodium_100g", re.compile(r"\bsodium\b|\bnatri(?:um)?\b")),
+    ("salt_100g", re.compile(r"\b(?:salt|muoi|sel|salz|zout)\b")),
+    ("fat_100g", re.compile(r"\bfats?\b|chat\s*beo|matieres? grasses?|\blipides?\b|\bfett\b|\bvet(?:ten)?\b")),
+    ("energy-kcal_100g", re.compile(r"\benerg(?:y|ie)\b|nang\s*(?:luong|ludng)|\bbrennwert\b")),
 ]
 
 
@@ -56,7 +62,19 @@ def parse_nutrition_table(
             continue
         text = block.text
         folded = fold_vietnamese(text)
-        key = next((key for key, pattern in KEY_PATTERNS if pattern.search(text) or pattern.search(folded)), None)
+        if OTHER_SUBROW.search(folded):
+            previous_energy = False
+            continue
+        # Dưỡng in a bilingual table heading folds to the same spelling as đường.
+        # The word đường also belongs to the carbohydrate name "chất bột đường".
+        sugar_text = re.sub(r"\b(?:dinh|bot)\s+duong\b", "", folded)
+        keys = [key for key, pattern in KEY_PATTERNS if pattern.search(sugar_text if key == "sugars_100g" else folded)]
+        if "saturated-fat_100g" in keys and "fat_100g" in keys:
+            keys.remove("fat_100g")
+        if len(keys) > 1:  # Several different rows merged by the detector.
+            previous_energy = False
+            continue
+        key = keys[0] if keys else None
         if previous_energy and re.fullmatch(r"\d+(?:[.,]\d+)?\s*kcal", text, re.I):
             key = "energy-kcal_100g"
         previous_energy = key == "energy-kcal_100g" and "kcal" not in folded
@@ -88,7 +106,22 @@ def parse_nutrition_table(
                     ),
                     None,
                 )
-                basis = Basis("100" + hundred[1].lower(), column=column if serving or "%" in text else None)
+                multi = bool(serving or "%" in text or len(QUANTITY.findall(text)) > 1)
+                if multi:
+                    # A fused header box cannot identify which numeric column is 100 g.
+                    same_region = any(
+                        column == sum(document.words[idx].bbox[::2]) / 2
+                        and re.search(r"serving|portion|biscuit|(?:\d+(?:g|ml)?)", document.words[idx].text, re.I)
+                        and not re.fullmatch(r"100(?:g|ml)?", document.words[idx].text, re.I)
+                        for idx in indexes
+                    )
+                    basis = (
+                        Basis("100" + hundred[1].lower(), column=column)
+                        if column is not None and not same_region
+                        else Basis()
+                    )
+                else:
+                    basis = Basis("100" + hundred[1].lower())
             elif serving:
                 basis = Basis(
                     "serving", float(size[1].replace(",", ".")) if size else None, size[2].lower() if size else None
@@ -99,10 +132,10 @@ def parse_nutrition_table(
         candidates = []
         for pos, idx in enumerate(indexes):
             word = document.words[idx]
-            match = VALUE_PATTERN.fullmatch(word.text.strip())
+            match = VALUE_PATTERN.fullmatch(word.text.strip(" ()[]:;"))
             if not match:
                 continue
-            following = document.words[indexes[pos + 1]].text.lower() if pos + 1 < len(indexes) else ""
+            following = document.words[indexes[pos + 1]].text.lower().strip(" ()[]:;") if pos + 1 < len(indexes) else ""
             if following.startswith("%"):
                 continue
             unit = (match[3] or following).lower()
@@ -154,6 +187,16 @@ def parse_nutrition_table(
             candidates.sort(
                 key=lambda candidate: abs(sum(document.words[candidate[0]].bbox[::2]) / 2 - effective.column)
             )
+        elif key == "energy-kcal_100g" and len(candidates) == 2 and {c[2] for c in candidates} == {"kj", "kcal"}:
+            # Both units can describe one printed energy value. Require numerical agreement.
+            kj = next(c for c in candidates if c[2] == "kj")
+            kcal = next(c for c in candidates if c[2] == "kcal")
+            equivalent = float(kj[1].replace(",", ".")) / 4.184
+            printed = float(kcal[1].replace(",", "."))
+            if not kj[3] and not kcal[3] and abs(equivalent - printed) <= max(1.0, 0.025 * printed):
+                candidates = [kcal]
+            else:
+                effective = Basis()
         elif len(candidates) != 1:
             effective = Basis()
         idx, raw, unit, op = candidates[0]
