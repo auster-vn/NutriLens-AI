@@ -14,6 +14,7 @@ import re
 import shutil
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from importlib.metadata import version
 from pathlib import Path
 from urllib.request import urlopen
 
@@ -22,6 +23,7 @@ import pyarrow.parquet as pq
 from app.products.label_ocr.package_reader import _recognizer
 from app.products.label_ocr.photo_dataset import MANIFEST
 from PIL import Image
+from training_session import add_session_argument, file_hash, open_session
 
 SOURCE = "https://huggingface.co/datasets/openfoodfacts/nutrient-detection-layout"
 REVISION = "7d3245ca596f0c8f41dc740ca0fa5987b1e0fd4d"
@@ -100,34 +102,44 @@ def source_rows(args):
                 yield row, tags
 
 
-def recognize_spans(args):
+def recognize_image(reader, row, tags):
+    im = Image.open(io.BytesIO(row["image"]["bytes"])).convert("RGB")
+    crops, expected = [], []
+    for _, words, boxes in annotated_spans(row, tags):
+        value = quantity("".join(words))
+        if not value:
+            continue
+        x0, y0, x1, y1 = zip(*boxes, strict=True)
+        rect = (
+            int(min(x0) * im.width / 1000),
+            int(min(y0) * im.height / 1000),
+            int(np.ceil(max(x1) * im.width / 1000)),
+            int(np.ceil(max(y1) * im.height / 1000)),
+        )
+        if rect[2] <= rect[0] or rect[3] <= rect[1]:
+            continue
+        crops.append(np.asarray(im.crop(rect))[:, :, ::-1].copy())
+        expected.append(value)
+    if not crops:
+        return []
+    readings, _ = reader.text_rec(crops)
+    return [[float(conf), quantity(text) == value] for (text, conf), value in zip(readings, expected, strict=True)]
+
+
+def recognize_spans(args, journal):
     reader = _recognizer(str(args.model))
     images = set()
     results = []
-    for row, tags in source_rows(args):
-        im = Image.open(io.BytesIO(row["image"]["bytes"])).convert("RGB")
-        crops, expected = [], []
-        for _, words, boxes in annotated_spans(row, tags):
-            value = quantity("".join(words))
-            if not value:
-                continue
-            x0, y0, x1, y1 = zip(*boxes, strict=True)
-            rect = (
-                int(min(x0) * im.width / 1000),
-                int(min(y0) * im.height / 1000),
-                int(np.ceil(max(x1) * im.width / 1000)),
-                int(np.ceil(max(y1) * im.height / 1000)),
-            )
-            if rect[2] <= rect[0] or rect[3] <= rect[1]:
-                continue
-            crops.append(np.asarray(im.crop(rect))[:, :, ::-1].copy())
-            expected.append(value)
-        if crops:
-            images.add(row["meta"]["barcode"])
-            readings, _ = reader.text_rec(crops)
-            results.extend(
-                (float(conf), quantity(text) == value) for (text, conf), value in zip(readings, expected, strict=True)
-            )
+    for index, (row, tags) in enumerate(source_rows(args)):
+        barcode = row["meta"]["barcode"]
+        key = f"image/{index}/{barcode}"
+        readings = journal.get(key)
+        if readings is None:
+            readings = recognize_image(reader, row, tags)
+            journal.put(key, readings)
+        if readings:
+            images.add(barcode)
+            results.extend(readings)
     return results, len(images)
 
 
@@ -147,6 +159,7 @@ def main():
     cli.add_argument("--cache", required=True, type=Path)
     cli.add_argument("--model", type=Path)
     cli.add_argument("--threshold", type=float, help="Frozen development threshold for test")
+    add_session_argument(cli)
     args = cli.parse_args()
     if args.action == "fetch":
         with ThreadPoolExecutor(3) as pool:
@@ -154,7 +167,24 @@ def main():
         return
     if not args.model or (args.action == "test" and args.threshold is None):
         cli.error("A model is required; test also needs the frozen threshold")
-    results, images = recognize_spans(args)
+    inputs = {
+        "revision": REVISION,
+        "shards": SHARDS,
+        "pilot": file_hash(MANIFEST),
+        "model": file_hash(args.model),
+        "threshold": args.threshold,
+        "code": file_hash(__file__),
+        "reader": file_hash(Path(__file__).resolve().parents[1] / "apps/api/app/products/label_ocr/package_reader.py"),
+        "dependencies": {name: version(name) for name in ("rapidocr-onnxruntime", "onnxruntime", "Pillow", "numpy")},
+    }
+    with open_session("ocr-" + args.action, args.session, inputs) as journal:
+        results, images = recognize_spans(args, journal)
+        report = evaluate(args, results, images)
+        journal.put("result", report)
+    print(json.dumps(report))
+
+
+def evaluate(args, results, images):
     if args.action == "fit":
         # Choose the lowest confidence meeting the target on development crops.
         # 1.001 disables prefill if none of the thresholds qualify.
@@ -166,20 +196,14 @@ def main():
                 break
     else:
         threshold = args.threshold
-    print(
-        json.dumps(
-            {
-                "split": args.action,
-                "images": images,
-                "revision": REVISION,
-                "threshold": threshold,
-                "confidence_curve": {
-                    str(t): summarize(results, t) for t in (0, 0.85, 0.95, 0.98, 0.995, 0.999, 0.9995)
-                },
-                **summarize(results, threshold),
-            }
-        )
-    )
+    return {
+        "split": args.action,
+        "images": images,
+        "revision": REVISION,
+        "threshold": threshold,
+        "confidence_curve": {str(t): summarize(results, t) for t in (0, 0.85, 0.95, 0.98, 0.995, 0.999, 0.9995)},
+        **summarize(results, threshold),
+    }
 
 
 if __name__ == "__main__":

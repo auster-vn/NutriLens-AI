@@ -1,0 +1,115 @@
+name: Save public training sessions
+on:
+  push:
+    branches: [quality/vietnamese-label-recovery, main]
+    paths:
+      - '.github/workflows/training.yml'
+      - 'tools/train_passage_ranker.py'
+      - 'tools/calibrate_label_reader.py'
+      - 'tools/training_session.py'
+      - 'tests/evaluation/pilot_vi_dev.jsonl'
+      - 'apps/api/data/nutrition_knowledge/**'
+  workflow_dispatch:
+    inputs:
+      resume:
+        description: Previous training run ID and attempt, e.g. 123456789-1
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  train:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        task: [ranker, ocr-fit, ocr-test]
+    env:
+      PYTHONPATH: apps/api
+      TASK: ${{ matrix.task }}
+      OMP_NUM_THREADS: '1'
+      OPENBLAS_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - run: |
+          mkdir -p sessions
+          pip install -r apps/api/requirements.txt
+      - if: matrix.task != 'ranker'
+        run: |
+          pip install rapidocr-onnxruntime==1.4.4 onnxruntime==1.32.0 pyarrow
+          python apps/api/app/products/label_ocr/install_latin_model.py "$RUNNER_TEMP/latin.onnx"
+          python tools/calibrate_label_reader.py fetch --cache "$RUNNER_TEMP/labels"
+      - name: Restore a previous session when requested
+        if: inputs.resume != ''
+        env:
+          RESUME: ${{ inputs.resume }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$RESUME" =~ ^[0-9]+-[0-9]+$ ]]
+          gh release download "training-$RESUME-$TASK" --dir sessions
+          (cd sessions && sha256sum --check SHA256SUMS)
+      - name: Train or evaluate from the last committed step
+        run: |
+          if [[ "$TASK" == ranker ]]; then
+            python tools/train_passage_ranker.py --session sessions/ranker.sqlite
+          elif [[ "$TASK" == ocr-fit ]]; then
+            python tools/calibrate_label_reader.py fit --model "$RUNNER_TEMP/latin.onnx" --cache "$RUNNER_TEMP/labels" --session sessions/ocr-fit.sqlite
+          else
+            python tools/calibrate_label_reader.py test --threshold 0.997 --model "$RUNNER_TEMP/latin.onnx" --cache "$RUNNER_TEMP/labels" --session sessions/ocr-test.sqlite
+          fi
+      - name: Seal the latest committed training state
+        if: always()
+        run: |
+          test -s "sessions/$TASK.sqlite"
+          python - <<'PY'
+          import os, sqlite3
+          from pathlib import Path
+          path = Path("sessions", os.environ["TASK"] + ".sqlite")
+          with sqlite3.connect(path) as db:
+              assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+              assert db.execute("SELECT COUNT(*) FROM entries WHERE key='identity'").fetchone() == (1,)
+          PY
+          (cd sessions && sha256sum "$TASK.sqlite" > SHA256SUMS)
+      - name: Transfer the sealed checkpoint
+        if: always() && hashFiles('sessions/SHA256SUMS') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: training-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.task }}
+          path: |
+            sessions/*.sqlite
+            sessions/SHA256SUMS
+          if-no-files-found: error
+
+  archive:
+    if: always() && !cancelled()
+    needs: train
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: checkpoints
+          pattern: training-${{ github.run_id }}-${{ github.run_attempt }}-*
+      - name: Keep verified checkpoints after Actions artifacts expire
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          shopt -s nullglob
+          bundles=(checkpoints/*)
+          (( ${#bundles[@]} > 0 ))
+          for folder in "${bundles[@]}"; do
+            tag=$(basename "$folder")
+            (cd "$folder" && sha256sum --check SHA256SUMS)
+            gh release create "$tag" "$folder"/*.sqlite "$folder/SHA256SUMS" \
+              --target "$GITHUB_SHA" --title "$tag" --notes "Numerical checkpoints for the versioned public NutriLens benchmarks. The result entry is present only for completed runs." \
+              --prerelease --latest=false
+          done
