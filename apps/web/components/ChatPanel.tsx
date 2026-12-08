@@ -161,7 +161,9 @@ export function ChatPanel() {
                   {message.citations.map((citation, index) => (
                     <li key={`${citation.source}-${citation.chunk_id ?? "doc"}`}>
                       <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
-                        <strong style={{ fontSize: 13, lineHeight: 1.4 }}>[{index + 1}] {citation.title}</strong>
+                        <strong style={{ fontSize: 13, lineHeight: 1.4 }}>
+                          <span>[{index + 1}]</span>{" "}<span>{citation.title}</span>
+                        </strong>
                         <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
                           {citation.fused_score != null ? (
                             <span className="badge">RRF {citation.fused_score.toFixed(4)}</span>
