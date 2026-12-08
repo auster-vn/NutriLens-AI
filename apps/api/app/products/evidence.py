@@ -4,30 +4,38 @@ import math
 import re
 
 from app.products.label_ocr.ingredients import ALLERGEN_ONTOLOGY
-from app.rag.service import is_unrelated_homonym
+from app.rag.service import is_unrelated_homonym, split_explanation
 from app.rag.text import fold_vietnamese
 from app.schemas.products import ProductOut
 
 NUTRIENTS = {
+    "carbohydrates": ("Carbohydrate", r"\b(carbs?|carbohydrates?|bot duong)\b"),
+    "saturated-fat": ("Béo bão hòa", r"\b((?:chat )?beo bao hoa|bao hoa|saturated(?: fat)?)\b"),
     "sugars": ("Đường", r"\b(duong|sugars?)\b"),
     "proteins": ("Đạm", r"\b(proteins?|dam)\b"),
     "sodium": ("Natri", r"\b(sodium|natri)\b"),
     "salt": ("Muối", r"\b(muoi|salt)\b"),
     "energy-kcal": ("Năng lượng", r"\b(nang luong|calo|kcal|calories?|energy)\b"),
     "fiber": ("Chất xơ", r"\b(xo|fibre|fiber)\b"),
-    "saturated-fat": ("Béo bão hòa", r"\b(bao hoa|saturated)\b"),
     "fat": ("Chất béo", r"\b(beo|fat)\b"),
-    "carbohydrates": ("Carbohydrate", r"\b(carbs?|carbohydrates?|bot duong)\b"),
 }
 
 
 def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
-    plain = fold_vietnamese(question)
+    label_question, _ = split_explanation(question)
+    plain = fold_vietnamese(label_question)
     if is_unrelated_homonym(question):
         return "Câu hỏi này nằm ngoài thông tin trên nhãn thực phẩm.", True
-    keys = [key for key, (_, pattern) in NUTRIENTS.items() if re.search(pattern, plain)]
+    # Folded “đường” and “dưỡng” coincide. Match the complete phrases before
+    # interpreting standalone nutrient names, including when both are requested.
+    nutrient_text = re.sub(r"\bdinh duong\b", " ", plain)
+    keys = []
+    for key, (_, pattern) in NUTRIENTS.items():
+        if re.search(pattern, nutrient_text):
+            keys.append(key)
+            nutrient_text = re.sub(pattern, " ", nutrient_text)
     # Preserve distinctions lost by accent folding (e.g. “của” is not crab).
-    allergen_text = fold_vietnamese(re.sub(r"\b(của|cả|mẹ|trùng)\b", " ", question, flags=re.I))
+    allergen_text = fold_vietnamese(re.sub(r"\b(của|cả|mẹ|trùng)\b", " ", label_question, flags=re.I))
     if re.search(r"di ung|allerg", plain) or (
         not keys and re.search(r"\b(co (the )?chua|chua|contains?|co .+ khong)\b", plain)
     ):
@@ -53,8 +61,6 @@ def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
             subject = ", ".join(sorted(missing)) or "chất gây dị ứng"
             statements.append(f"Nhãn chưa đủ thông tin để xác nhận {subject}.")
         return " ".join(statements), bool(missing or not (present or possible))
-    if "saturated-fat" in keys and "fat" in keys:
-        keys.remove("fat")
     serving = bool(re.search(r"\b(khau phan|serving|moi phan)\b", plain))
     requested_basis = re.search(r"\b100\s*(ml|g(?:am)?)\b", plain)
     generic = not keys

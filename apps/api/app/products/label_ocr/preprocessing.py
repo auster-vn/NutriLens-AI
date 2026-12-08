@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+from dataclasses import replace
 
 import numpy as np
 from app.products.label_ocr.contracts import PreprocessedImage, PreprocessingMetadata
@@ -14,7 +15,7 @@ class LabelImageError(ValueError):
 
 
 def preprocess_image(image_bytes: bytes) -> PreprocessedImage:
-    source = _load_image(image_bytes)
+    source = load_oriented_image(image_bytes)
     original_width, original_height = source.size
     source.thumbnail((2400, 2400))
     rgb = np.asarray(source.convert("RGB"))
@@ -33,16 +34,42 @@ def preprocess_image(image_bytes: bytes) -> PreprocessedImage:
     return PreprocessedImage(variants=variants, metadata=metadata)
 
 
-def _load_image(image_bytes: bytes) -> Image.Image:
+def package_image(image_bytes: bytes) -> tuple[Image.Image, PreprocessingMetadata]:
+    image = load_oriented_image(image_bytes)
+    original = image.size
+    image.thumbnail((2000, 2000))
+    # A small luminance sample keeps the quality check inexpensive. The
+    # original coordinate frame is preserved for comparison on the web.
+    sample = image.convert("L")
+    sample.thumbnail((512, 512))
+    array = np.asarray(sample)
+    import cv2
+
+    blur = float(cv2.Laplacian(array, cv2.CV_64F).var())
+    raw = _fallback_metadata(array, *original)
+    issues = _quality_issues(blur, raw.brightness, raw.contrast, raw.glare_ratio, *image.size)
+    metadata = replace(
+        raw,
+        output_width=image.width,
+        output_height=image.height,
+        blur_score=round(blur, 2),
+        quality_issues=issues,
+        quality_score=round(max(0.0, 1 - 0.16 * len(issues)), 3),
+        transforms=["exif_transpose", "resize_max_2000"],
+    )
+    return image, metadata
+
+
+def load_oriented_image(image_bytes: bytes) -> Image.Image:
     if not image_bytes:
         raise LabelImageError("The label image is empty.")
     try:
         image = Image.open(io.BytesIO(image_bytes))
+        if image.width * image.height > MAX_IMAGE_PIXELS:
+            raise LabelImageError("The label image resolution is too large.")
         image.load()
     except (UnidentifiedImageError, OSError) as exc:
         raise LabelImageError("The uploaded file is not a valid image.") from exc
-    if image.width * image.height > MAX_IMAGE_PIXELS:
-        raise LabelImageError("The label image resolution is too large.")
     return ImageOps.exif_transpose(image)
 
 

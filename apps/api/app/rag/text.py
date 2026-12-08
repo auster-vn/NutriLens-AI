@@ -77,6 +77,13 @@ LEXICAL_ALIASES = {
     "ngu coc nguyen hat": "fiber",
     "phu gia": "additives",
     "bao hoa": "saturated",
+    "do bien": "seafood",
+    "hai san": "seafood",
+    "trung luoc": "egg",
+    "trung chien": "egg",
+    "trung ga": "egg",
+    "cung khoi luong": "label",
+    "bang dinh duong": "label",
     "dam": "protein",
     "natri": "sodium",
 }

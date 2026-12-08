@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import asyncio
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from app.core.config import get_settings
 from app.products.label_ocr.contracts import ExtractedField, OcrDocument, OcrWord, PreprocessingMetadata
 from app.products.label_ocr.ingredients import declared_allergens, parse_ingredients
 from app.products.label_ocr.layout import classify_blocks
 from app.products.label_ocr.nutrition import parse_nutrition_table, validate_nutriments
-from app.products.label_ocr.preprocessing import LabelImageError, preprocess_image
+from app.products.label_ocr.package_reader import read_package
+from app.products.label_ocr.preprocessing import LabelImageError, package_image, preprocess_image
 from app.products.label_ocr.providers import (
     OcrProvider,
     OcrUnavailableError,
@@ -19,7 +20,7 @@ from app.products.label_ocr.providers import (
 )
 from PIL import Image
 
-EXTRACTOR_VERSION = "document-ai-v5"
+EXTRACTOR_VERSION = "document-ai-v6"
 __all__ = ["LabelImageError", "OcrUnavailableError"]
 
 
@@ -48,11 +49,42 @@ class LabelExtractionResult:
 
 
 async def extract_label(image_bytes: bytes) -> tuple[OcrResult, LabelExtractionResult]:
-    preprocessed = await asyncio.to_thread(preprocess_image, image_bytes)
     settings = get_settings()
-    if preprocessed.metadata.quality_score < settings.label_ocr_quality_threshold:
-        reasons = ", ".join(preprocessed.metadata.quality_issues)
-        raise LabelImageError(f"Label image quality is too low ({reasons}).")
+    if settings.label_ocr_latin_model:
+        original, metadata = await asyncio.to_thread(package_image, image_bytes)
+        _check_quality(metadata, settings.label_ocr_quality_threshold)
+        document = await asyncio.to_thread(read_package, original, settings.label_ocr_latin_model)
+        if document and document.words:
+            parsed = parse_document(document, preprocessing=metadata)
+            # Every neural observation remains a draft until its row and
+            # denominator have been checked on the package by the reviewer.
+            fields = {
+                key: (
+                    {**field, "requires_review": True, "suggested_value": field["value"], "value": None}
+                    if key.endswith(("_100g", "_100ml"))
+                    else field
+                )
+                for key, field in parsed.fields.items()
+            }
+            parsed = replace(parsed, fields=fields, nutriments={})
+            return OcrResult(
+                document.text,
+                document.confidence,
+                document.provider,
+                document.words,
+                [
+                    {
+                        "provider": document.provider,
+                        "variant": document.variant,
+                        "status": "succeeded",
+                        "word_count": len(document.words),
+                    }
+                ],
+                metadata,
+            ), parsed
+        raise LabelImageError("No readable text was found in the label image.")
+    preprocessed = await asyncio.to_thread(preprocess_image, image_bytes)
+    _check_quality(preprocessed.metadata, settings.label_ocr_quality_threshold)
     providers = _configured_providers()
     documents: list[OcrDocument] = []
     runs: list[dict] = []
@@ -94,6 +126,12 @@ async def extract_label(image_bytes: bytes) -> tuple[OcrResult, LabelExtractionR
         ),
         parsed,
     )
+
+
+def _check_quality(metadata: PreprocessingMetadata, threshold: float) -> None:
+    if metadata.quality_score < threshold:
+        reasons = ", ".join(metadata.quality_issues)
+        raise LabelImageError(f"Label image quality is too low ({reasons}).")
 
 
 def _variant_quality(document: OcrDocument) -> tuple[int, int, float, int]:

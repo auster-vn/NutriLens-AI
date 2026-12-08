@@ -65,6 +65,7 @@ export type ProductWithScore = {
 };
 
 export type LabelExtraction = {
+  image_sha256?: string;
   id: string;
   barcode: string;
   status: string;

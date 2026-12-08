@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 
 from app.products.label_ocr.contracts import DocumentBlock, ExtractedField, OcrDocument
+from app.rag.text import fold_vietnamese
 
 VALUE_PATTERN = re.compile(r"^(<?)(\d+(?:[.,]\d+)?)(kcal|kj|mg|g)?$", re.I)
 SERVING = re.compile(r"(?:(?:per\s+)?serving(?:\s+size)?|(?:mỗi\s+)?khẩu\s+phần)", re.I)
@@ -28,14 +29,14 @@ class Basis:
 
 KEY_PATTERNS: list[tuple[str, re.Pattern]] = [
     ("saturated-fat_100g", re.compile(r"saturated|saturates|bão\s*hòa", re.I)),
-    ("carbohydrates_100g", re.compile(r"carbohydrate|cacbohydrat|bột\s*đường", re.I)),
+    ("carbohydrates_100g", re.compile(r"carbohydrat|cacbohydrat|bột\s*đường", re.I)),
     ("sugars_100g", re.compile(r"sugars?|đường", re.I)),
-    ("proteins_100g", re.compile(r"proteins?|chất\s*đạm|\bđạm\b", re.I)),
+    ("proteins_100g", re.compile(r"proteins?|chất\s*đạm|\bđạm\b|\bchat\s*dam\b", re.I)),
     ("fiber_100g", re.compile(r"fib(?:er|re)|chất\s*xơ", re.I)),
     ("sodium_100g", re.compile(r"sodium|natri", re.I)),
     ("salt_100g", re.compile(r"salt|muối", re.I)),
-    ("fat_100g", re.compile(r"(?:total\s*)?fat|chất\s*béo", re.I)),
-    ("energy-kcal_100g", re.compile(r"energy|năng\s*lượng", re.I)),
+    ("fat_100g", re.compile(r"(?:total\s*)?fat|chất\s*béo|\bchat\s*beo\b", re.I)),
+    ("energy-kcal_100g", re.compile(r"energy|năng\s*lượng|\bnang\s*(?:luong|ludng)\b", re.I)),
 ]
 
 
@@ -47,14 +48,23 @@ def parse_nutrition_table(
     fields: dict[str, ExtractedField] = {}
     values: dict[str, float] = {}
     basis = Basis()
+    previous_energy = False
     for block in blocks:
         if block.kind != "nutrition":
             basis = Basis()
+            previous_energy = False
             continue
         text = block.text
-        key = next((key for key, pattern in KEY_PATTERNS if pattern.search(text)), None)
+        folded = fold_vietnamese(text)
+        key = next((key for key, pattern in KEY_PATTERNS if pattern.search(text) or pattern.search(folded)), None)
+        if previous_energy and re.fullmatch(r"\d+(?:[.,]\d+)?\s*kcal", text, re.I):
+            key = "energy-kcal_100g"
+        previous_energy = key == "energy-kcal_100g" and "kcal" not in folded
         indexes = sorted(block.word_indexes, key=lambda idx: document.words[idx].bbox[0])
         if not key:
+            # A nutrient sub-row or serving-count line does not set a table denominator.
+            if re.search(r"servings? per (?:container|jar|pack)|so khau phan", folded):
+                continue
             serving = SERVING.search(text)
             size = QUANTITY.search(text[serving.end() :]) if serving else None
             # Parenthesized 100 g after "per serving" can itself be a serving size.
@@ -66,7 +76,10 @@ def parse_nutrition_table(
                 and ("(" in text[serving.end() :] or "size" in serving.group().lower() or len(indexes) < 4)
             ):
                 basis = Basis("serving", float(size[1].replace(",", ".")), size[2].lower())
-            elif hundred:
+            elif hundred and (
+                not re.search(r"\b(?:net|tinh|tịnh)\b", folded)
+                and not re.search(r"\b(?:vitamin|calcium|canxi|kẽm)\b", folded)
+            ):
                 column = next(
                     (
                         sum(document.words[idx].bbox[::2]) / 2
@@ -153,14 +166,23 @@ def parse_nutrition_table(
         basis_unit = effective.unit if effective.name == "serving" else effective.name.removeprefix("100")
         dest = key.replace("_100g", "_100ml") if basis_unit == "ml" else key
         if dest in values:
-            continue
+            # For the same basis, prefer the explicitly printed kcal to a rounded kJ conversion.
+            if not (
+                key == "energy-kcal_100g"
+                and unit == "kcal"
+                and fields[dest].raw_value.endswith(" kj")
+                and fields[dest].basis == effective.name
+                and fields[dest].serving_size == effective.amount
+            ):
+                continue
         known = effective.name in {"100g", "100ml"} or (
             effective.name == "serving" and effective.amount is not None and effective.amount > 0
         )
         if known and not op and ((unit in {"kcal", "kj"}) == key.startswith("energy-")):
             if effective.name == "serving":
                 normalized *= 100 / effective.amount
-            values[dest] = round(normalized, 4)
+            if basis_unit != "g" or normalized <= (1000 if key.startswith("energy-") else 100):
+                values[dest] = round(normalized, 4)
         agreement = provider_agreement.get(idx, 1.0)
         fields[dest] = ExtractedField(
             key=dest,

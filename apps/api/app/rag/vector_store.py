@@ -5,7 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.rag.contracts import IndexedChunk
 from app.rag.pipeline import indexed_chunks
-from app.rag.text import tokenize
+from app.rag.text import lexical_tokens
 
 PGVECTOR_CANDIDATE_SQL = """
 with lexical as (
@@ -84,7 +84,7 @@ class PgvectorCandidateStore:
         query_embedding: list[float],
         limit: int,
     ) -> list[IndexedChunk]:
-        query_terms = tokenize(query, remove_stop_words=True, expand_aliases=True)
+        query_terms = lexical_tokens(query, remove_stop_words=True, expand_aliases=True)
         result = await session.execute(
             text(PGVECTOR_CANDIDATE_SQL),
             {

@@ -33,6 +33,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         } catch {}` }} />
       </head>
       <body>
+        {process.env.NUTRILENS_REVIEW_INSTANCE === "1" && <p role="note" style={{ textAlign: "center", margin: 0, padding: 8 }}>Bản thử riêng · Dữ liệu có thể được đặt lại khi máy chủ khởi động.</p>}
         <AuthProvider>
           <AppShell>{children}</AppShell>
         </AuthProvider>

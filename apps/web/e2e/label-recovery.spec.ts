@@ -26,10 +26,12 @@ test("a queued label survives reload and confirms against the scanned barcode", 
     await route.fulfill({ status: 202, json: { id: "job-1", status: "queued" } });
   });
   await page.route("**/api/products/label-jobs/job-1", async (route) => {
-    const result = { id: "extract-1", barcode, status: "needs_review", raw_text: "Thành phần: yến mạch, sữa", ingredients_text: "yến mạch, sữa", allergens: ["milk"], additives: [], nutriments: { proteins_100g: 4 }, fields: {}, confidence: 0.88, validation_issues: [], ocr_provider: "tesseract", extractor_version: "document-ai-v3" };
+    const result = { id: "extract-1", barcode, status: "needs_review", raw_text: "Thành phần: yến mạch, sữa", ingredients_text: "yến mạch, sữa", allergens: ["milk"], additives: [], nutriments: {}, fields: { proteins_100g: { raw_value: "4 g", basis: "100g", requires_review: true, suggested_value: 4 } }, confidence: 0.88, validation_issues: [], ocr_provider: "tesseract", extractor_version: "document-ai-v3" };
     await route.fulfill({ json: finished ? { status: "succeeded", result } : { status: "running" } });
   });
   await page.route("**/api/products/label-extractions/extract-1/confirm", async (route) => {
+    expect(route.request().postDataJSON().nutriments).toEqual({ proteins_100g: 4 });
+    expect(route.request().postDataJSON().reviewed_fields).toEqual(["proteins_100g"]);
     confirmed = true;
     await route.fulfill({ json: { barcode, name: "Sữa yến mạch", categories: [], allergens: ["milk"], additives: [], nutriments: {}, source: "package_ocr_private" } });
   });
@@ -45,6 +47,9 @@ test("a queued label survives reload and confirms against the scanned barcode", 
   await expect(page.getByRole("status").filter({ hasText: "Đang đọc nội dung" })).toBeVisible();
   finished = true;
   await expect(page.getByText("Độ tin cậy 88%")).toBeVisible();
+  await expect(page.getByRole("spinbutton", { name: /Protein/ })).toHaveValue("");
+  await page.getByLabel("Đã đối chiếu số, đơn vị và khẩu phần").check();
+  await expect(page.getByRole("spinbutton", { name: /Protein/ })).toHaveValue("4");
   await page.getByLabel("Tên sản phẩm *").fill("Sữa yến mạch");
   await page.getByLabel("Thương hiệu").fill("Test");
   await page.getByRole("button", { name: "Xác nhận dữ liệu sản phẩm" }).click();

@@ -34,7 +34,7 @@ NUTRITION_TERMS = {
     "gia",
     "expiry",
     "hạn",
-    "nutrition", "natri", "calo", "kcal", "serving", "label", "nhãn", "nutritions",
+    "seafood", "storage", "saturated", "nutrition", "natri", "calo", "kcal", "serving", "label", "nhãn", "nutritions",
     "dinh",
     "dưỡng",
     "trứng",
@@ -176,6 +176,18 @@ def needs_explanation(question: str) -> bool:
         r"\b(la gi|nghia|vi sao|tai sao|giai thich|huong dan|khuyen nghi|cao co sao|dung duoc|"
         r"nen an|nen uong|tot khong|vai tro)\b", fold_vietnamese(question)
     ))
+
+
+def split_explanation(question: str) -> tuple[str, str]:
+    # Keep conjunctions inside a list of nutrients in the label request.
+    for separator in re.finditer(r"[?;]|\s+v[àa]\s+", question, re.I):
+        first, rest = question[:separator.start()].strip(), question[separator.end():].strip()
+        if first and rest and needs_explanation(rest) and re.match(
+            r"(?:vi sao|tai sao|giai thich|huong dan|khuyen nghi|vai tro|nen |"
+            r".{1,45}?(?: la gi| nghia la gi))\b", fold_vietnamese(rest)
+        ):
+            return first, rest
+    return question, ""
 
 
 def refers_to_label(question: str) -> bool:

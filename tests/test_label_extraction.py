@@ -218,3 +218,26 @@ def test_label_basis_controls_quantitative_comparison(heading, line, expected):
     assert parsed.nutriments == expected
     field = next(iter(parsed.fields.values()))
     assert field["raw_value"] and field["basis"]
+
+
+@pytest.mark.parametrize("accept", [False, True])
+async def test_package_review_never_inherits_unchecked_serving_evidence(api_client, monkeypatch, accept):
+    from collections import defaultdict, deque
+    monkeypatch.setattr("app.core.rate_limit._buckets", defaultdict(deque))
+    field = {"basis": "serving", "raw_value": "6 g", "serving_size": 30, "serving_unit": "g",
+             "value": None, "requires_review": True, "suggested_value": 20}
+
+    async def read(_):
+        return OcrResult("Đường 6 g mỗi khẩu phần 30 g", 0.98, "rapidocr-latin"), LabelExtractionResult(
+            None, [], [], {}, 0.98, [], fields={"sugars_100g": field})
+
+    monkeypatch.setattr("app.products.router.extract_label", read)
+    row = (await api_client.post("/api/products/label-extractions", data={"barcode": "4006381333931"},
+                                 files={"image": ("label.png", b"photo", "image/png")})).raise_for_status().json()
+    assert row["nutriments"] == {} and row["fields"]["sugars_100g"]["requires_review"]
+    request = {"name": "Fixture", "reviewed_fields": ["sugars_100g"] if accept else [],
+               "nutriments": {"sugars_100g": 20} if accept else {}}
+    product = (await api_client.post(f"/api/products/label-extractions/{row['id']}/confirm",
+                                     json=request)).raise_for_status().json()
+    assert ("sugars_100g" in product["label_fields"]) is accept
+    assert product["nutriments"] == request["nutriments"]

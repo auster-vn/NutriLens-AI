@@ -14,7 +14,14 @@ from app.rag.embeddings import create_embedding_provider
 from app.rag.experiment import RetrievalExperiment
 from app.rag.pipeline import active_release, collect_approved_sources
 from app.rag.retrieval import HybridRetriever
-from app.rag.service import classify_route, is_nutrition_question, needs_explanation, refers_to_label, source_is_current
+from app.rag.service import (
+    classify_route,
+    is_nutrition_question,
+    needs_explanation,
+    refers_to_label,
+    source_is_current,
+    split_explanation,
+)
 from app.schemas.products import ProductOut
 from app.schemas.rag import ChatResponse, Citation
 
@@ -96,7 +103,7 @@ async def answer_with_retrieval(
     release_id: str | None = None, product: ProductOut | None = None,
 ) -> ChatResponse:
     answer = await _knowledge_answer(session, question, barcode, release_id=release_id)
-    if product is None:
+    if product is None or (barcode and product.barcode != barcode):
         if barcode or refers_to_label(question):
             answer.answer = (
                 "Chưa lấy được nhãn của mã vạch này để trả lời về sản phẩm." if barcode
@@ -129,9 +136,8 @@ async def _knowledge_answer(
     *,
     release_id: str | None = None,
 ) -> ChatResponse:
-    clauses = re.split(r"[?;]|(?:\s+v[àa]\s+)", question, flags=re.I)
-    explanation = next((part for part in reversed(clauses) if needs_explanation(part)), "")
-    query = explanation if barcode and explanation.strip() else question
+    _, explanation = split_explanation(question)
+    query = explanation if barcode and explanation else question
     context = await retrieve(session, query, limit=6, release_id=release_id)
     route = classify_route(question, barcode)
     if not is_nutrition_question(question):

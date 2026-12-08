@@ -4,11 +4,12 @@ import re
 from collections import defaultdict
 
 from app.products.label_ocr.contracts import DocumentBlock, OcrDocument, union_bbox
+from app.rag.text import fold_vietnamese
 
 BLOCK_PATTERNS = {
     "ingredients": re.compile(r"thành\s*phần|ingredients?", re.I),
     "nutrition": re.compile(
-        r"dinh\s*dưỡng|nutrition|per\s+serving|serving\s+size|khẩu\s+phần"
+        r"dinh\s*(?:dưỡng|duong)|trung binh tren 100|nutrition|per\s+serving|serving\s+size|khẩu\s+phần"
         r"|^(?:đường|natri|muối|chất\s+(?:xơ|đạm))\s*:?\s*<?\s*\d|per\s+100|sugars?|energy|năng\s*lượng|protein|chất\s*béo",
         re.I,
     ),
@@ -29,7 +30,14 @@ def classify_blocks(document: OcrDocument) -> list[DocumentBlock]:
     blocks: list[DocumentBlock] = []
     active_kind = "other"
     for indexes, text in lines:
-        detected = next((kind for kind, pattern in BLOCK_PATTERNS.items() if pattern.search(text)), None)
+        detected = next(
+            (
+                kind
+                for kind, pattern in BLOCK_PATTERNS.items()
+                if pattern.search(text) or (kind == "nutrition" and pattern.search(fold_vietnamese(text)))
+            ),
+            None,
+        )
         if detected:
             active_kind = detected
         words = [document.words[index] for index in indexes]

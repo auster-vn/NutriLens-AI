@@ -51,6 +51,7 @@ def extraction_to_schema(extraction: ProductLabelExtraction) -> LabelExtractionO
         id=extraction.id,
         barcode=extraction.barcode,
         status=extraction.status,
+        image_sha256=extraction.image_sha256,
         raw_text=extraction.raw_text,
         ingredients_text=data.get("ingredients_text"),
         allergens=data.get("allergens") or [],
@@ -243,10 +244,24 @@ async def confirm_label_extraction(
         await session.refresh(extraction)
         stored = extraction.extracted_json or {}
         prior_request = stored.get("confirmation_request") or stored.get("confirmed") or {}
-        if {"consent_evaluation": False, "traces": None, **prior_request} != request.model_dump():
+        prior = {"reviewed_fields": [], "consent_evaluation": False, "traces": None, **prior_request}
+        if prior != request.model_dump():
             raise HTTPException(409, "Đề nghị đã được ghi nhận với dữ liệu khác.")
         return product_to_schema(ProductCache(**previous.payload, cached_at=previous.created_at))
     traces = request.traces if request.traces is not None else (extraction.extracted_json or {}).get("traces", [])
+    fields = {}
+    for key, observation in (extraction.extracted_json or {}).get("fields", {}).items():
+        if observation.get("requires_review"):
+            if key not in request.reviewed_fields:
+                continue
+            expected = observation.get("suggested_value")
+            if expected != request.nutriments.get(key):
+                continue  # A manual correction supersedes the original OCR row.
+            observation = {**observation, "value": expected, "requires_review": False}
+        if not key.endswith(("_100g", "_100ml")) or observation.get("value") == request.nutriments.get(key):
+            fields[key] = observation
+    if request.traces is None and extraction.ocr_provider == "rapidocr-latin":
+        traces = []
     product_data = {
         "barcode": extraction.barcode,
         "name": request.name.strip(),
@@ -262,11 +277,7 @@ async def confirm_label_extraction(
         "source": "package_ocr_private",
         "raw_summary": {
             "traces": traces,
-            "fields": {
-                k: v
-                for k, v in (extraction.extracted_json or {}).get("fields", {}).items()
-                if v.get("value") == request.nutriments.get(k) or not k.endswith(("_100g", "_100ml"))
-            },
+            "fields": fields,
             "extraction_id": extraction.id,
             "image_sha256": extraction.image_sha256,
             "ocr_provider": extraction.ocr_provider,

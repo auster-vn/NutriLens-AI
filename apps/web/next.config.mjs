@@ -10,6 +10,7 @@ if (apiBase) {
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  ...(process.env.NUTRILENS_STANDALONE === "1" ? { output: "standalone", outputFileTracingRoot: repoRoot } : {}),
   allowedDevOrigins: ["127.0.0.1"],
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
   turbopack: {
@@ -25,7 +26,7 @@ const nextConfig = {
           { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
           {
             key: "Content-Security-Policy",
-            value: `default-src 'self'; img-src 'self' https: data:; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src ${connectSrc.join(" ")};`
+            value: `default-src 'self'; img-src 'self' https: data: blob:; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src ${connectSrc.join(" ")};`
           }
         ]
       }

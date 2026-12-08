@@ -3,6 +3,7 @@ from math import log
 
 from app.rag.contracts import IndexedChunk, RetrievalHit
 from app.rag.embeddings import EmbeddingProvider, cosine_similarity
+from app.rag.ranking_model import RANK_WEIGHTS
 from app.rag.text import fold_vietnamese, lexical_tokens
 
 
@@ -67,7 +68,20 @@ class HybridRetriever:
         semantic_ranks = {
             index: rank for rank, index in enumerate(semantic_order, start=1) if semantic_scores[index] > 0
         }
-        nutrients = set(query_tokens) & {"sugar", "sodium", "salt", "fiber", "protein", "allergen"}
+        nutrients = set(query_tokens) & {
+            "sugar",
+            "sodium",
+            "salt",
+            "fiber",
+            "protein",
+            "allergen",
+            "saturated",
+            "seafood",
+            "egg",
+            "label",
+        }
+        if nutrients - {"label"}:
+            nutrients.discard("label")
         strongest_lexical = max(lexical_scores, default=0.0)
         hits: list[RetrievalHit] = []
         for index, chunk in enumerate(self.chunks):
@@ -80,12 +94,14 @@ class HybridRetriever:
                 fused += self.lexical_weight / (self.rrf_k + lexical_rank)
             if semantic_rank is not None:
                 fused += self.semantic_weight / (self.rrf_k + semantic_rank)
-            # Keep a semantic tie-break from promoting a weak lexical match above
-            # a passage that matches the label topic much more closely.
-            if strongest_lexical:
-                fused *= 0.8 + 0.2 * (lexical_scores[index] / strongest_lexical)
-            if nutrients & self._title_terms[index]:
-                fused *= 1.15
+            features = (
+                lexical_scores[index] / strongest_lexical,
+                max(0.0, semantic_scores[index]),
+                float(bool(nutrients & self._title_terms[index])),
+                float(bool(nutrients.intersection(chunk.metadata.get("domains", [])))),
+                fused * (1 + self.rrf_k) / max(0.001, self.lexical_weight + self.semantic_weight),
+            )
+            fused = sum(weight * feature for weight, feature in zip(RANK_WEIGHTS, features, strict=True))
             hits.append(
                 RetrievalHit(
                     chunk=chunk,
@@ -94,7 +110,7 @@ class HybridRetriever:
                     semantic_score=semantic_scores[index],
                     lexical_rank=lexical_rank,
                     semantic_rank=semantic_rank,
-                    debug={"query_tokens": query_tokens},
+                    debug={"query_tokens": query_tokens, "rank_features": list(features)},
                 )
             )
         hits.sort(key=lambda hit: (hit.fused_score, hit.lexical_score, hit.semantic_score), reverse=True)

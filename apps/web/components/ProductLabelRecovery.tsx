@@ -13,6 +13,7 @@ const NUTRIENT_FIELDS = [
   ["saturated-fat_100g", "Béo bão hòa", "g"],
   ["fiber_100g", "Chất xơ", "g"],
   ["sodium_100g", "Natri", "g"],
+  ["salt_100g", "Muối", "g"],
 ] as const;
 
 type Props = {
@@ -30,6 +31,9 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
   const [traces, setTraces] = useState("");
   const [additives, setAdditives] = useState("");
   const [nutriments, setNutriments] = useState<Record<string, number>>({});
+  const [photo, setPhoto] = useState<File | null>(null);
+  const [photoUrl, setPhotoUrl] = useState("");
+  const [reviewed, setReviewed] = useState<string[]>([]);
   const [consent, setConsent] = useState(false);
   const [basis, setBasis] = useState("100g");
   const [processing, setProcessing] = useState(false);
@@ -42,10 +46,12 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
 
   function applyResult(result: LabelExtraction) {
     setExtraction(result);
+    setReviewed([]);
+    setConsent(false);
     setBasis(Object.keys({ ...result.nutriments, ...result.fields }).some((key) => key.endsWith("_100ml")) ? "100ml" : "100g");
     setIngredients(result.ingredients_text ?? "");
-    setAllergens(result.allergens.join(", "));
-    setTraces((result.traces ?? []).join(", "));
+    setAllergens(result.ocr_provider === "rapidocr-latin" ? "" : result.allergens.join(", "));
+    setTraces(result.ocr_provider === "rapidocr-latin" ? "" : (result.traces ?? []).join(", "));
     setAdditives(result.additives.join(", "));
     setNutriments(result.nutriments);
   }
@@ -96,6 +102,29 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [job, storageKey, barcode]);
 
+  useEffect(() => {
+    if (!photo) return;
+    const url = URL.createObjectURL(photo);
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setPhotoUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [photo]);
+
+  async function restorePhoto(file?: File) {
+    if (!file || !extraction?.image_sha256) return;
+    try {
+      const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer()));
+      if (Array.from(digest, b => b.toString(16).padStart(2, "0")).join("") !== extraction.image_sha256) {
+        setError("Ảnh này khác ảnh đã gửi. Hãy chọn lại ảnh của lần đọc nhãn này.");
+        return;
+      }
+      setPhoto(file);
+      setError(null);
+    } catch {
+      setError("Không mở được ảnh trên thiết bị này.");
+    }
+  }
+
   async function processImage(file: File | undefined) {
     if (!file) return;
     setProcessing(true);
@@ -108,12 +137,14 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
         const created = await apiFetch<{ id: string }>("/api/products/label-jobs", { method: "POST", body });
         sessionStorage.setItem(storageKey, created.id);
         sessionStorage.setItem("nutrilens.labelBarcode", barcode);
+        setPhoto(file);
         setExtraction(null);
         setJob(created.id);
         setProgress("Ảnh đang chờ xử lý.");
       } catch (err) {
         if (!(err instanceof ApiError) || err.status !== 404) throw err;
         applyResult(await apiFetch<LabelExtraction>("/api/products/label-extractions", { method: "POST", body }));
+        setPhoto(file);
         setProcessing(false);
       }
     } catch (err) {
@@ -141,7 +172,7 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
           allergens: splitTerms(allergens),
           traces: splitTerms(traces),
           additives: splitTerms(additives),
-          nutriments, consent_evaluation: consent,
+          nutriments, reviewed_fields: reviewed, consent_evaluation: consent,
         }),
       });
       forgetJob(storageKey, barcode, sessionStorage.getItem(storageKey));
@@ -191,11 +222,19 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
             </div>
           ) : null}
 
+          {photo && photoUrl ? <details open>
+            <summary>Đối chiếu với ảnh gốc</summary>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={photoUrl} alt="Nhãn bao bì đã gửi" style={{ width: "100%", maxHeight: 420, objectFit: "contain" }} />
+          </details> : extraction.image_sha256 && <label className="field">Mở lại ảnh gốc để đối chiếu
+            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => void restorePhoto(e.target.files?.[0])} />
+          </label>}
           <div className="form-grid two">
             <label className="field"><span>Tên sản phẩm *</span><input value={name} onChange={(e) => setName(e.target.value)} /></label>
             <label className="field"><span>Thương hiệu</span><input value={brand} onChange={(e) => setBrand(e.target.value)} /></label>
           </div>
           <label className="field"><span>Thành phần</span><textarea rows={4} value={ingredients} onChange={(e) => setIngredients(e.target.value)} /></label>
+          {extraction.ocr_provider === "rapidocr-latin" && <p className="muted">Đối chiếu dòng dị ứng trên ảnh trước khi nhập. Để trống nếu nhãn thiếu hoặc khó đọc.</p>}
           <div className="form-grid two">
             <label className="field"><span>Chất gây dị ứng ghi có chứa</span><input value={allergens} onChange={(e) => setAllergens(e.target.value)} /></label>
             <label className="field"><span>Chất gây dị ứng ghi có thể chứa</span><input value={traces} onChange={(e) => setTraces(e.target.value)} /></label>
@@ -209,7 +248,7 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
                 const key = massKey.replace("100g", basis);
                 const original = extraction.fields?.[key];
                 return (
-                <label className="field" key={key}>
+                <div className="field" key={key}><label className="field">
                   <span>{label} ({unit})</span>
                   {original?.raw_value != null && <small>Trên nhãn · {String(original.raw_value)} · {original.basis === "serving" ? "mỗi khẩu phần " + [original.serving_size, original.serving_unit].filter(Boolean).join(" ") : original.basis === "unknown" ? "chưa rõ mẫu số" : String(original.basis)}</small>}
                   <input
@@ -217,9 +256,21 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
                     min="0"
                     step="any"
                     value={nutriments[key] ?? ""}
-                    onChange={(event) => setNutriments((current) => updateNumber(current, key, event.target.value))}
+                    onChange={(event) => {
+                      const value = event.target.value;
+                      setReviewed(old => old.filter(k => k !== key));
+                      setNutriments(current => updateNumber(current, key, value));
+                    }}
                   />
                 </label>
+                {original?.requires_review === true && original.raw_value != null &&
+                  <label><input type="checkbox" checked={reviewed.includes(key)} onChange={(event) => {
+                    const checked = event.target.checked;
+                    setReviewed(old => checked ? [...old.filter(k => k !== key), key] : old.filter(k => k !== key));
+                    setNutriments(old => updateNumber(old, key, checked && typeof original.suggested_value === "number"
+                      ? String(original.suggested_value) : ""));
+                  }} /> Đã đối chiếu số, đơn vị và khẩu phần</label>}
+                </div>
               ); })}
             </div>
           </div>

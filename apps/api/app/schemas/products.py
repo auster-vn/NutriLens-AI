@@ -86,6 +86,7 @@ class ProductWithScore(BaseModel):
 
 
 class LabelExtractionOut(BaseModel):
+    image_sha256: str | None = None
     id: str
     barcode: str
     status: str
@@ -111,6 +112,7 @@ NUTRIENT_KEY = r"^(energy-kcal|proteins|carbohydrates|sugars|fat|saturated-fat|f
 
 
 class LabelExtractionConfirmRequest(BaseModel):
+    reviewed_fields: list[Annotated[str, Field(pattern=NUTRIENT_KEY)]] = Field(default_factory=list, max_length=18)
     consent_evaluation: bool = False
     name: str = Field(min_length=1, max_length=255)
     brand: str | None = Field(default=None, max_length=255)
