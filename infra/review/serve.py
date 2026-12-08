@@ -5,7 +5,30 @@ import secrets
 import signal
 import subprocess
 import time
+from http.client import HTTPConnection, HTTPException
 from pathlib import Path
+
+
+def wait_until_ready(children, endpoints, timeout=120):
+    """Wait for the private HTTP servers before opening the public listener."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if any(child.poll() is not None for child in children):
+            raise RuntimeError("A review service exited during startup")
+        for port, path in endpoints:
+            connection = HTTPConnection("127.0.0.1", port, timeout=2)
+            try:
+                connection.request("GET", path)
+                if connection.getresponse().status != 200:
+                    break
+            except (OSError, HTTPException):
+                break
+            finally:
+                connection.close()
+        else:
+            return
+        time.sleep(0.4)
+    raise RuntimeError("The review API or scan page did not become ready in time")
 
 
 def main():
@@ -44,6 +67,7 @@ def main():
                 ["node", "/app/ui/apps/web/server.js"], env={**os.environ, "PORT": "3000", "HOSTNAME": "127.0.0.1"}
             )
         )
+        wait_until_ready(children, [(8000, "/health/ready"), (3000, "/scan")])
         children.append(subprocess.Popen(["nginx", "-c", str(config), "-g", "daemon off;"]))
         while all(child.poll() is None for child in children):
             time.sleep(0.5)
