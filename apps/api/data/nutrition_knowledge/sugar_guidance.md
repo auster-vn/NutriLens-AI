@@ -1,6 +1,6 @@
 ```json
 {
-  "authority": "WHO / editorial synthesis",
+  "review_owner": "nutrition-editor", "authority": "WHO / editorial synthesis",
   "source_url": "https://www.who.int/news/item/04-03-2015-who-calls-on-countries-to-reduce-sugars-intake-among-adults-and-children",
   "jurisdiction": "global",
   "risk_level": "health",
@@ -13,10 +13,8 @@
 }
 ```
 
-# Sugar Guidance
+# Đường trên nhãn dinh dưỡng
 
-High sugar products can make it harder to manage total daily sugar intake, especially drinks, sweets, breakfast cereals, and flavored dairy products.
+Để hạn chế đường, bạn có thể so sánh số gam đường trên nhãn dinh dưỡng của hai sản phẩm cùng loại, theo cùng khối lượng hoặc thể tích.
 
-Đường cao trên nhãn dinh dưỡng nghĩa là sản phẩm có nhiều sugars per 100g/ml; người dùng có mục tiêu hạn chế đường nên so sánh với lựa chọn ít đường hơn.
-
-When comparing similar products, prefer the option with lower sugars per 100g/ml, especially for a low sugar goal. Missing sugar data should be shown clearly instead of guessed.
+Đường tổng số ghi trên nhãn có thể bao gồm đường tự nhiên trong sữa. Khuyến nghị của WHO về đường tự do áp dụng cho đường thêm vào và đường trong mật ong, siro, nước ép trái cây.

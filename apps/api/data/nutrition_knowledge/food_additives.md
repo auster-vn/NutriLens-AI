@@ -1,5 +1,5 @@
 ```json
-{"authority":"EFSA / editorial synthesis","source_url":"https://www.efsa.europa.eu/en/topics/topic/food-additives","jurisdiction":"global","risk_level":"health","effective_from":"2026-01-01","expires_at":"2027-01-01","reviewed_at":"2026-07-10","evidence_level":"primary","domains":["nutrition","additives","ingredients"],"status":"approved"}
+{"review_owner": "label-reviewer", "authority":"EFSA / editorial synthesis","source_url":"https://www.efsa.europa.eu/en/topics/topic/food-additives","jurisdiction":"global","risk_level":"health","effective_from":"2026-01-01","expires_at":"2027-01-01","reviewed_at":"2026-07-10","evidence_level":"primary","domains":["nutrition","additives","ingredients"],"status":"approved"}
 ```
 
 # Food Additives

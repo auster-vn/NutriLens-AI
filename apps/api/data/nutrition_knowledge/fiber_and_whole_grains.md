@@ -1,5 +1,5 @@
 ```json
-{"authority":"FDA / editorial synthesis","source_url":"https://www.fda.gov/food/nutrition-facts-label/dietary-fiber-nutrition-facts-label","jurisdiction":"global","risk_level":"health","effective_from":"2026-01-01","expires_at":"2027-01-01","reviewed_at":"2026-07-10","evidence_level":"secondary","domains":["nutrition","fiber","whole grains"],"status":"approved"}
+{"review_owner": "nutrition-editor", "authority":"FDA / editorial synthesis","source_url":"https://www.fda.gov/food/nutrition-facts-label/dietary-fiber-nutrition-facts-label","jurisdiction":"global","risk_level":"health","effective_from":"2026-01-01","expires_at":"2027-01-01","reviewed_at":"2026-07-10","evidence_level":"secondary","domains":["nutrition","fiber","whole grains"],"status":"approved"}
 ```
 
 # Fiber and Whole Grains

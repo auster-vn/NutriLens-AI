@@ -1,5 +1,5 @@
 ```json
-{"authority":"CDC / editorial synthesis","source_url":"https://www.cdc.gov/diabetes/healthy-eating/index.html","jurisdiction":"global","risk_level":"health","effective_from":"2026-01-01","expires_at":"2027-01-01","reviewed_at":"2026-07-10","evidence_level":"primary","domains":["nutrition","sugar","diabetes aware"],"status":"approved"}
+{"review_owner": "nutrition-editor", "authority":"CDC / editorial synthesis","source_url":"https://www.cdc.gov/diabetes/healthy-eating/index.html","jurisdiction":"global","risk_level":"health","effective_from":"2026-01-01","expires_at":"2027-01-01","reviewed_at":"2026-07-10","evidence_level":"primary","domains":["nutrition","sugar","diabetes aware"],"status":"approved"}
 ```
 
 # Diabetes-aware Eating

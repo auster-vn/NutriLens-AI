@@ -9,7 +9,7 @@ BLOCK_PATTERNS = {
     "ingredients": re.compile(r"thành\s*phần|ingredients?", re.I),
     "nutrition": re.compile(
         r"dinh\s*dưỡng|nutrition|per\s+serving|serving\s+size|khẩu\s+phần"
-        r"|per\s+100|sugars?|energy|năng\s*lượng|protein|chất\s*béo",
+        r"|^(?:đường|natri|muối|chất\s+(?:xơ|đạm))\s*:?\s*<?\s*\d|per\s+100|sugars?|energy|năng\s*lượng|protein|chất\s*béo",
         re.I,
     ),
     "allergen": re.compile(r"dị\s*ứng|allergen|\bcontains?\b|traces? of|\bchứa\b", re.I),

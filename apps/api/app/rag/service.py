@@ -6,7 +6,7 @@ from pathlib import Path
 
 from app.products.scoring import DISCLAIMER
 from app.rag.text import fold_vietnamese
-from app.rag.text import tokenize as analyze_tokens
+from app.rag.text import lexical_tokens as analyze_tokens
 from app.schemas.rag import ChatResponse, Citation
 
 KNOWLEDGE_DIR = Path(__file__).resolve().parents[2] / "data" / "nutrition_knowledge"
@@ -34,7 +34,7 @@ NUTRITION_TERMS = {
     "gia",
     "expiry",
     "hạn",
-    "nutrition",
+    "nutrition", "natri", "calo", "kcal", "serving", "label", "nhãn", "nutritions",
     "dinh",
     "dưỡng",
     "trứng",
@@ -80,9 +80,12 @@ def tokenize(text: str) -> set[str]:
     return set(analyze_tokens(text))
 
 
+def is_unrelated_homonym(question: str) -> bool:
+    return bool(re.search(r"\b(chi duong|duong (di|den)|sua (xe|may)|xo vai)\b", fold_vietnamese(question)))
+
+
 def is_nutrition_question(question: str) -> bool:
-    plain = fold_vietnamese(question)
-    if re.search(r"\b(chi duong|duong (di|den)|sua (xe|may)|xo vai)\b", plain):
+    if is_unrelated_homonym(question):
         return False
     return bool(set(analyze_tokens(question, expand_aliases=True)) & NUTRITION_TERMS)
 
@@ -168,14 +171,28 @@ def answer_question(
     )
 
 
+def needs_explanation(question: str) -> bool:
+    return bool(re.search(
+        r"\b(la gi|nghia|vi sao|tai sao|giai thich|huong dan|khuyen nghi|cao co sao|dung duoc|"
+        r"nen an|nen uong|tot khong|vai tro)\b", fold_vietnamese(question)
+    ))
+
+
+def refers_to_label(question: str) -> bool:
+    plain = fold_vietnamese(question)
+    return bool(re.search(
+        r"\b((san pham|mon|chai|goi|hop|banh|sua|nap|mau|phan) nay|bao nhieu (duong|dam|chat xo|natri|"
+        r"muoi|gam|calo|kcal)|may gam|barcode)\b", plain
+    ))
+
+
 def classify_route(question: str, barcode: str | None = None) -> str:
     lowered = fold_vietnamese(question)
     product_terms = {"san pham nay", "mon nay", "barcode", "allergen", "di ung", "nutri-score"}
-    concept_terms = {"la gi", "nghia la", "vi sao", "huong dan", "khuyen nghi", "cao co sao"}
     if barcode:
-        return "mixed"
-    has_product = any(term in lowered for term in product_terms)
-    has_concept = any(term in lowered for term in concept_terms)
+        return "mixed" if needs_explanation(question) else "product"
+    has_product = refers_to_label(question) or any(term in lowered for term in product_terms)
+    has_concept = needs_explanation(question)
     if has_product and has_concept:
         return "mixed"
     if has_product:
@@ -188,6 +205,7 @@ def _rank_passages(
     additional_documents: list[KnowledgeDocument] | None = None,
 ) -> list[RankedPassage]:
     query_tokens = set(analyze_tokens(question, remove_stop_words=True, expand_aliases=True))
+    nutrients = query_tokens & {"sugar", "sodium", "salt", "fiber", "protein", "allergen"}
     best_by_document: dict[str, RankedPassage] = {}
     documents_by_filename = {document.filename: document for document in load_documents()}
     documents_by_filename.update({document.filename: document for document in additional_documents or []})
@@ -199,7 +217,8 @@ def _rank_passages(
             paragraph_tokens = set(analyze_tokens(paragraph, remove_stop_words=True))
             overlap = len(query_tokens & paragraph_tokens)
             domain_overlap = len(query_tokens & domain_tokens)
-            score = overlap * 3 + domain_overlap
+            title_nutrients = nutrients & tokenize(doc.title)
+            score = overlap * 3 + domain_overlap + 10 * len(nutrients & domain_tokens) + 4 * len(title_nutrients)
             if score:
                 passage = RankedPassage(score=score, document=doc, paragraph=paragraph)
                 current = best_by_document.get(doc.filename)

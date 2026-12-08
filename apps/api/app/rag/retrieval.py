@@ -3,7 +3,7 @@ from math import log
 
 from app.rag.contracts import IndexedChunk, RetrievalHit
 from app.rag.embeddings import EmbeddingProvider, cosine_similarity
-from app.rag.text import tokenize
+from app.rag.text import fold_vietnamese, lexical_tokens
 
 
 class HybridRetriever:
@@ -22,20 +22,27 @@ class HybridRetriever:
         self.lexical_weight = lexical_weight
         self.semantic_weight = semantic_weight
         self._tokens = [
-            tokenize(
-                " ".join(
-                    (
-                        chunk.source_title,
-                        chunk.source_title,
-                        chunk.source_title,
-                        *chunk.heading_path,
-                        *chunk.heading_path,
-                        chunk.content,
-                    )
-                ),
-                remove_stop_words=True,
-            )
+            [
+                fold_vietnamese(token)
+                for token in lexical_tokens(
+                    " ".join(
+                        (
+                            chunk.source_title,
+                            chunk.source_title,
+                            chunk.source_title,
+                            *chunk.metadata.get("domains", []),
+                            *chunk.heading_path,
+                            *chunk.heading_path,
+                            chunk.content,
+                        )
+                    ),
+                    remove_stop_words=True,
+                )
+            ]
             for chunk in chunks
+        ]
+        self._title_terms = [
+            set(fold_vietnamese(t) for t in lexical_tokens(c.source_title, expand_aliases=True)) for c in chunks
         ]
         self._document_frequency = self._build_document_frequency()
         self._average_length = sum(map(len, self._tokens)) / len(self._tokens) if self._tokens else 0.0
@@ -43,7 +50,7 @@ class HybridRetriever:
     def search(self, query: str, limit: int = 5, query_embedding: list[float] | None = None) -> list[RetrievalHit]:
         if not self.chunks or limit <= 0:
             return []
-        query_tokens = tokenize(query, remove_stop_words=True, expand_aliases=True)
+        query_tokens = [fold_vietnamese(t) for t in lexical_tokens(query, remove_stop_words=True, expand_aliases=True)]
         if query_embedding is None:
             query_embedding = self.embedding_provider.embed([query])[0]
         lexical_scores = [self._bm25(query_tokens, index) for index in range(len(self.chunks))]
@@ -60,6 +67,8 @@ class HybridRetriever:
         semantic_ranks = {
             index: rank for rank, index in enumerate(semantic_order, start=1) if semantic_scores[index] > 0
         }
+        nutrients = set(query_tokens) & {"sugar", "sodium", "salt", "fiber", "protein", "allergen"}
+        strongest_lexical = max(lexical_scores, default=0.0)
         hits: list[RetrievalHit] = []
         for index, chunk in enumerate(self.chunks):
             lexical_rank = lexical_ranks.get(index)
@@ -71,6 +80,12 @@ class HybridRetriever:
                 fused += self.lexical_weight / (self.rrf_k + lexical_rank)
             if semantic_rank is not None:
                 fused += self.semantic_weight / (self.rrf_k + semantic_rank)
+            # Keep a semantic tie-break from promoting a weak lexical match above
+            # a passage that matches the label topic much more closely.
+            if strongest_lexical:
+                fused *= 0.8 + 0.2 * (lexical_scores[index] / strongest_lexical)
+            if nutrients & self._title_terms[index]:
+                fused *= 1.15
             hits.append(
                 RetrievalHit(
                     chunk=chunk,

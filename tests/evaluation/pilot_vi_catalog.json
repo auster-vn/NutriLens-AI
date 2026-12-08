@@ -1,0 +1,112 @@
+{
+  "0200000000011": {
+    "name": "Mẫu bột A",
+    "source": "package_ocr_reviewed",
+    "nutriments": {
+      "sugars_100g": 6,
+      "proteins_100g": 9,
+      "fiber_100g": 1.8,
+      "sodium_100g": 0.24,
+      "salt_100g": 0.6,
+      "energy-kcal_100g": 370
+    }
+  },
+  "0200000000028": {
+    "name": "Mẫu bột B",
+    "source": "package_ocr_reviewed",
+    "nutriments": {
+      "sugars_100g": 12,
+      "proteins_100g": 4,
+      "fiber_100g": 0,
+      "sodium_100g": 0.1,
+      "salt_100g": 0.25,
+      "energy-kcal_100g": 380
+    }
+  },
+  "0200000000035": {
+    "name": "Mẫu nước C",
+    "source": "package_ocr_reviewed",
+    "nutriments": {
+      "sugars_100ml": 3.7,
+      "proteins_100ml": 1.2,
+      "sodium_100ml": 0.04,
+      "energy-kcal_100ml": 55
+    }
+  },
+  "0200000000042": {
+    "name": "Mẫu bánh D",
+    "source": "package_ocr_reviewed",
+    "nutriments": {
+      "sugars_100g": 20
+    },
+    "label_fields": {
+      "sugars_100g": {
+        "raw_value": "6 g",
+        "basis": "serving",
+        "serving_size": 30,
+        "serving_unit": "g"
+      }
+    }
+  },
+  "0200000000059": {
+    "name": "Mẫu nước E",
+    "source": "package_ocr_reviewed",
+    "nutriments": {},
+    "label_fields": {
+      "sugars_100g": {
+        "raw_value": "<1 g",
+        "basis": "serving",
+        "qualifier": "<"
+      }
+    }
+  },
+  "0200000000066": {
+    "name": "Mẫu gạo F",
+    "source": "package_ocr_reviewed",
+    "nutriments": {
+      "carbohydrates_100g": 32,
+      "fat_100g": 2.1,
+      "saturated-fat_100g": 0.7
+    },
+    "allergens": [
+      "milk"
+    ]
+  },
+  "0200000000073": {
+    "name": "Mẫu sốt G",
+    "source": "package_ocr_reviewed",
+    "nutriments": {
+      "fat_100ml": 0.6,
+      "saturated-fat_100ml": 0.2,
+      "carbohydrates_100ml": 5.2
+    },
+    "traces": [
+      "milk"
+    ]
+  },
+  "0200000000080": {
+    "name": "Mẫu lát H",
+    "source": "package_ocr_reviewed",
+    "nutriments": {},
+    "label_fields": {
+      "fat_100g": {
+        "raw_value": "4 g",
+        "basis": "serving",
+        "serving_size": 25,
+        "serving_unit": "g"
+      }
+    }
+  },
+  "0200000000097": {
+    "name": "Mẫu J có trường trống",
+    "source": "package_ocr_reviewed",
+    "nutriments": {}
+  },
+  "0200000000103": {
+    "name": "Mẫu K chưa chép dị ứng",
+    "source": "package_ocr_reviewed",
+    "nutriments": {
+      "fat_100g": 0.2
+    }
+  }
+}

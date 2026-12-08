@@ -1,6 +1,6 @@
 ```json
 {
-  "authority": "Open Food Facts / editorial synthesis",
+  "review_owner": "label-reviewer", "authority": "Open Food Facts / editorial synthesis",
   "source_url": "https://world.openfoodfacts.org/nutriscore",
   "jurisdiction": "global",
   "risk_level": "health",
@@ -13,8 +13,8 @@
 }
 ```
 
-# Nutri-Score Explained
+# Ý nghĩa của Nutri-Score
 
-Nutri-Score is a summary label that helps compare foods within broad categories. Grades A and B are generally more favorable than D and E.
+Nutri-Score tóm tắt chất lượng dinh dưỡng để so sánh giữa các thực phẩm cùng loại. Thang điểm đi từ A đến E, trong đó A thuận lợi hơn về mặt dinh dưỡng.
 
-Nutri-Score should not hide allergy risks, missing data, personal goals, or serving size context.
+Khi chọn sản phẩm, hãy xem thêm thành phần gây dị ứng và khẩu phần thực tế.

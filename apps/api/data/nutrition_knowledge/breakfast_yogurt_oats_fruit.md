@@ -1,5 +1,5 @@
 ```json
-{"authority":"Harvard T.H. Chan School of Public Health / editorial synthesis","source_url":"https://nutritionsource.hsph.harvard.edu/healthy-eating-plate/","jurisdiction":"global","risk_level":"health","effective_from":"2026-01-01","expires_at":"2027-01-01","reviewed_at":"2026-07-11","evidence_level":"secondary","domains":["nutrition","breakfast","yogurt","oats","fruit","fiber"],"status":"approved"}
+{"review_owner": "nutrition-editor", "authority":"Harvard T.H. Chan School of Public Health / editorial synthesis","source_url":"https://nutritionsource.hsph.harvard.edu/healthy-eating-plate/","jurisdiction":"global","risk_level":"health","effective_from":"2026-01-01","expires_at":"2027-01-01","reviewed_at":"2026-07-11","evidence_level":"secondary","domains":["nutrition","breakfast","yogurt","oats","fruit","fiber"],"status":"approved"}
 ```
 
 # Bữa sáng với yogurt, yến mạch và trái cây

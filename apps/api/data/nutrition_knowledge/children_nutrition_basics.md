@@ -1,5 +1,5 @@
 ```json
-{"authority":"WHO / editorial synthesis","source_url":"https://www.who.int/news-room/fact-sheets/detail/healthy-diet","jurisdiction":"global","risk_level":"health","effective_from":"2026-01-01","expires_at":"2027-01-01","reviewed_at":"2026-07-10","evidence_level":"primary","domains":["nutrition","children","sugar"],"status":"approved"}
+{"review_owner": "nutrition-editor", "authority":"WHO / editorial synthesis","source_url":"https://www.who.int/news-room/fact-sheets/detail/healthy-diet","jurisdiction":"global","risk_level":"health","effective_from":"2026-01-01","expires_at":"2027-01-01","reviewed_at":"2026-07-10","evidence_level":"primary","domains":["nutrition","children","sugar"],"status":"approved"}
 ```
 
 # Children Nutrition Basics

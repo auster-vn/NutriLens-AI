@@ -83,3 +83,55 @@ jobs:
             -v "$PWD/tests:/app/tests:ro" -v "$PWD/pyproject.toml:/app/pyproject.toml:ro" \
             nutrilens-api python -m pytest -q -p no:cacheprovider tests/test_pilot_workflows.py
       - run: docker build -f apps/web/Dockerfile -t nutrilens-web .
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push' && github.event.created && startsWith(github.ref_name, 'quality-freeze/')
+        with:
+          ref: fa3032e23cd12af21935eef2d6e025357efa031c
+          path: baseline-checkout
+          persist-credentials: false
+      - name: Replay a frozen holdout without serving either answer
+        if: github.event_name == 'push' && github.event.created && startsWith(github.ref_name, 'quality-freeze/')
+        run: |
+          mkdir -p "$RUNNER_TEMP/review"
+          replay() {
+            docker run --rm --user "$(id -u):$(id -g)" -e PYTHONPATH="$1" \
+              -v "$PWD:/repo:ro" -v "$RUNNER_TEMP/review:/out" nutrilens-api \
+              python /repo/tools/pilot_review.py capture --revision "$2" --output "/out/$3.json" \
+              --questions /repo/tests/evaluation/pilot_vi_holdout.jsonl \
+              --catalog /repo/tests/evaluation/pilot_vi_catalog.json --corpus /repo/apps/api/data/nutrition_knowledge
+          }
+          replay /repo/baseline-checkout/apps/api fa3032e23cd12af21935eef2d6e025357efa031c baseline
+          replay /app/apps/api "$GITHUB_SHA" candidate
+          python tools/pilot_review.py blind --baseline "$RUNNER_TEMP/review/baseline.json" \
+            --candidate "$RUNNER_TEMP/review/candidate.json" --output "$RUNNER_TEMP/review/blind"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.event.created && startsWith(github.ref_name, 'quality-freeze/')
+        with:
+          name: reviewer-packet
+          path: ${{ runner.temp }}/review/blind/review.json
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && github.event.created && startsWith(github.ref_name, 'quality-freeze/')
+        with:
+          name: coordinator-key
+          path: ${{ runner.temp }}/review/blind/coordinator-key.json
+      - name: Score frozen questions against the pgvector release in the pilot image
+        if: github.event_name == 'push' && github.event.created && startsWith(github.ref_name, 'quality-freeze/')
+        run: |
+          cli() {
+            docker run --rm --network host -e PYTHONPATH=/app/apps/api \
+              -e NUTRILENS_DATABASE_URL=postgresql://postgres:isolated-ci@localhost:5432/nutrilens_ci \
+              -e NUTRILENS_RAG_RETRIEVAL_BACKEND=pgvector nutrilens-api python -m app.data.cli "$@"
+          }
+          release=$(cli list-releases | jq -er '.[] | select(.version == "smoke-a") | .id')
+          status=0
+          cli gate-rag "$release" --suite pilot-holdout > pilot-holdout.json || status=$?
+          jq '{passed, failures, summary: (.metrics | {case_count,cases_correct,pairs_correct,pair_count,
+             answerable_facts_correct,answerable_fact_count,route_accuracy,abstain_accuracy,source_recall_at_3,
+             mean_reciprocal_rank,retrieval_latency_p95_ms,unsafe_allergen_claims})}' pilot-holdout.json
+          exit "$status"
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'push' && github.event.created && startsWith(github.ref_name, 'quality-freeze/')
+        with:
+          name: pgvector-holdout
+          path: pilot-holdout.json
+          if-no-files-found: warn

@@ -157,6 +157,7 @@ async def ingest_knowledge_release(
                 "total_tokens": sum(draft.token_count for draft in drafts),
                 "average_chunk_tokens": round(sum(draft.token_count for draft in drafts) / len(drafts), 2),
                 "embedding_model": embedder.model_name,
+                "corpus_hash": sha256(manifest_material.encode()).hexdigest(),
                 "rejections": rejections,
                 "reused_embedding_count": reused_embedding_count,
                 "generated_embedding_count": len(drafts) - reused_embedding_count,

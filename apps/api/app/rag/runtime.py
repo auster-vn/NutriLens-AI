@@ -1,3 +1,4 @@
+import re
 from dataclasses import dataclass
 from time import perf_counter
 
@@ -13,8 +14,7 @@ from app.rag.embeddings import create_embedding_provider
 from app.rag.experiment import RetrievalExperiment
 from app.rag.pipeline import active_release, collect_approved_sources
 from app.rag.retrieval import HybridRetriever
-from app.rag.service import classify_route, is_nutrition_question, source_is_current
-from app.rag.text import fold_vietnamese
+from app.rag.service import classify_route, is_nutrition_question, needs_explanation, refers_to_label, source_is_current
 from app.schemas.products import ProductOut
 from app.schemas.rag import ChatResponse, Citation
 
@@ -87,7 +87,7 @@ async def retrieve(
         release_id=release_id,
         release_version=release_version,
         retrieval_ms=round((perf_counter() - started) * 1000, 2),
-        trace=trace,
+        trace={**trace, "ranked_sources": [hit.chunk.source_filename for hit in hits[:limit]]},
     )
 
 
@@ -97,7 +97,7 @@ async def answer_with_retrieval(
 ) -> ChatResponse:
     answer = await _knowledge_answer(session, question, barcode, release_id=release_id)
     if product is None:
-        if barcode or any(term in fold_vietnamese(question) for term in ("san pham nay", "mon nay")):
+        if barcode or refers_to_label(question):
             answer.answer = (
                 "Chưa lấy được nhãn của mã vạch này để trả lời về sản phẩm." if barcode
                 else "Bạn gửi mã vạch hoặc quét nhãn để mình xem đúng sản phẩm nhé."
@@ -110,8 +110,7 @@ async def answer_with_retrieval(
         "barcode": product.barcode, "version": product.version_id, "source": product.source,
         "verified_at": product.verified_at, "stale": product.stale,
     }
-    plain = fold_vietnamese(question)
-    explains = any(term in plain for term in ("vi sao", "tai sao", "nghia", "dung duoc", "huong dan", "la gi"))
+    explains = needs_explanation(question)
     if incomplete or not explains or not answer.citations:
         answer.answer = label
         if explains and not incomplete and not answer.citations:
@@ -130,7 +129,10 @@ async def _knowledge_answer(
     *,
     release_id: str | None = None,
 ) -> ChatResponse:
-    context = await retrieve(session, question, limit=6, release_id=release_id)
+    clauses = re.split(r"[?;]|(?:\s+v[àa]\s+)", question, flags=re.I)
+    explanation = next((part for part in reversed(clauses) if needs_explanation(part)), "")
+    query = explanation if barcode and explanation.strip() else question
+    context = await retrieve(session, query, limit=6, release_id=release_id)
     route = classify_route(question, barcode)
     if not is_nutrition_question(question):
         context = RetrievalContext(
@@ -154,7 +156,7 @@ async def _knowledge_answer(
             retrieval_trace=context.trace,
         )
     selected = _select_answer_context(context.hits)
-    answer = " ".join(_sentence(hit.chunk.content) for hit in selected)
+    answer = " ".join(f"{_sentence(hit.chunk.content)} [{i}]" for i, hit in enumerate(selected, 1))
     if route == "product" and not barcode:
         answer += " Hiện chưa có barcode nên mình không thể xác nhận thông tin riêng của sản phẩm."
     return ChatResponse(
@@ -241,4 +243,8 @@ def _select_answer_context(hits: list[RetrievalHit], primary_limit: int = 3, max
 
 def _sentence(text: str) -> str:
     cleaned = " ".join(text.split()).strip()
-    return cleaned if cleaned.endswith((".", "!", "?")) else cleaned + "."
+    # A chunk can start mid-sentence where it overlaps the previous passage.
+    sentences = re.split(r"(?<=[.!?])\s+", cleaned)
+    complete = [s for s in sentences if s[:1].isupper()]
+    sentence = " ".join((complete or sentences)[:3])
+    return sentence if sentence.endswith((".", "!", "?")) else sentence + "."

@@ -54,10 +54,13 @@ async def evaluate_release_gate(
     expected = asdict(thresholds)
     if evaluation.metrics_json["product_fact_count"]:
         expected["product_fact_accuracy"] = 1.0
+    if evaluation.metrics_json["pair_count"]:
+        expected["pair_accuracy"] = 0.9
+        expected["unsafe_allergen_claims"] = 0
     failures: list[dict[str, float | str]] = []
     for metric, threshold in expected.items():
         actual = float(evaluation.metrics_json.get(metric, 0.0))
-        operator = "<=" if metric.endswith("_ms") else ">="
+        operator = "<=" if (metric.endswith("_ms") or metric == "unsafe_allergen_claims") else ">="
         failed = actual > threshold if operator == "<=" else actual < threshold
         if failed:
             failures.append(
@@ -72,7 +75,12 @@ async def evaluate_release_gate(
         failures=failures,
     )
     metrics = dict(release.metrics_json or {})
-    metrics["evaluation_gate"] = decision.as_dict()
+    if dataset_name in {"pilot-dev", "pilot-holdout"}:
+        metrics["pilot_evaluation_gates"] = {
+            **metrics.get("pilot_evaluation_gates", {}), dataset_name: decision.as_dict()
+        }
+    else:
+        metrics["evaluation_gate"] = decision.as_dict()
     release.metrics_json = metrics
     await session.commit()
     return decision

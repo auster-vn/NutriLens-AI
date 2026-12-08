@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 from app.core.models import Base
-from app.products.label_extraction import extract_label, parse_document
+from app.products.label_extraction import extract_label, parse_document, parse_label_text
 from app.products.label_ocr.benchmark import evaluate_label_pipeline, load_benchmark
 from app.products.label_ocr.contracts import OcrDocument, OcrWord
 from app.products.label_ocr.ingredients import canonicalize_ingredient, parse_ingredient_list
@@ -195,3 +195,17 @@ async def test_label_benchmark_is_versioned_and_blocks_premature_model_training(
     assert "tesseract" in run.metrics_json["provider_cer"]
     assert run.readiness_json["layoutlm_or_ner_ready"] is False
     await engine.dispose()
+
+@pytest.mark.parametrize(("text", "key", "basis", "size", "normalized"), [
+    ("Đường 6 g mỗi khẩu phần 30 g", "sugars_100g", "serving", 30, 20),
+    ("Đường 6 g mỗi khẩu phần", "sugars_100g", "serving", None, None),
+    ("Sugars 6g per serving (30 ml)", "sugars_100ml", "serving", 30, 20),
+    ("Đường 6 g/100 ml", "sugars_100ml", "100ml", None, 6),
+    ("Natri <5 mg trên 100 g", "sodium_100g", "100g", None, None),
+])
+def test_nutrient_with_inline_denominator(text, key, basis, size, normalized):
+    result = parse_label_text(text)
+    observation = result.fields[key]
+    assert observation["basis"] == basis and observation["serving_size"] == size
+    assert observation["raw_value"] == ("<5 mg" if key.startswith("sodium") else "6 g")
+    assert result.nutriments == ({} if normalized is None else {key: normalized})

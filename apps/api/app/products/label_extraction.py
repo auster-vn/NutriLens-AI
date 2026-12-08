@@ -19,7 +19,7 @@ from app.products.label_ocr.providers import (
 )
 from PIL import Image
 
-EXTRACTOR_VERSION = "document-ai-v4"
+EXTRACTOR_VERSION = "document-ai-v5"
 __all__ = ["LabelImageError", "OcrUnavailableError"]
 
 

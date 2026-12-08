@@ -8,6 +8,13 @@ from app.products.label_ocr.contracts import DocumentBlock, ExtractedField, OcrD
 VALUE_PATTERN = re.compile(r"^(<?)(\d+(?:[.,]\d+)?)(kcal|kj|mg|g)?$", re.I)
 SERVING = re.compile(r"(?:(?:per\s+)?serving(?:\s+size)?|(?:mỗi\s+)?khẩu\s+phần)", re.I)
 QUANTITY = re.compile(r"(\d+(?:[.,]\d+)?)\s*(ml|g)\b", re.I)
+INLINE_BASIS = re.compile(
+    r"(?<![\w.,])(?P<op><\s*)?(?P<value>\d+(?:[.,]\d+)?)\s*(?P<unit>kcal|kj|mg|g)\b"
+    r"\s*(?:/\s*|\bper\s+|\btrên\s+|\bmỗi\s+)"
+    r"(?:(?:100\s*(?P<hundred>ml|g))|(?:(?:khẩu\s+phần|serving)"
+    r"(?:\s*[:(]?\s*(?P<size>\d+(?:[.,]\d+)?)\s*(?P<serving_unit>ml|g)\s*\)?)?))\s*[.;]?\s*$",
+    re.I,
+)
 PER_HUNDRED = re.compile(r"\b100\s*(ml|g)\b", re.I)
 
 
@@ -90,6 +97,27 @@ def parse_nutrition_table(
                 continue
             op = match[1] or ("<" if pos and document.words[indexes[pos - 1]].text == "<" else "")
             candidates.append((idx, match[2], unit, op))
+        inline = INLINE_BASIS.search(text)
+        effective = basis
+        if inline:
+            offset = 0
+            for idx in indexes:
+                end = offset + len(document.words[idx].text)
+                if offset <= inline.start("value") < end:
+                    break
+                offset = end + 1
+            else:
+                idx = None
+            if idx is not None:
+                candidates = [(idx, inline["value"], inline["unit"].lower(), "<" if inline["op"] else "")]
+                if inline["hundred"]:
+                    effective = Basis("100" + inline["hundred"].lower())
+                else:
+                    effective = Basis(
+                        "serving",
+                        float(inline["size"].replace(",", ".")) if inline["size"] else None,
+                        inline["serving_unit"].lower() if inline["serving_unit"] else None,
+                    )
         if not candidates:
             raw = next(
                 (document.words[idx] for idx in indexes if VALUE_PATTERN.fullmatch(document.words[idx].text)), None
@@ -109,9 +137,10 @@ def parse_nutrition_table(
                     serving_unit=basis.unit,
                 )
             continue
-        effective = basis
-        if basis.column is not None:
-            candidates.sort(key=lambda candidate: abs(sum(document.words[candidate[0]].bbox[::2]) / 2 - basis.column))
+        if effective.column is not None:
+            candidates.sort(
+                key=lambda candidate: abs(sum(document.words[candidate[0]].bbox[::2]) / 2 - effective.column)
+            )
         elif len(candidates) != 1:
             effective = Basis()
         idx, raw, unit, op = candidates[0]

@@ -13,8 +13,8 @@ from app.core.schema import initialize_schema
 from app.data.artifacts import LocalArtifactStore, export_release_artifacts
 from app.data.orchestration import run_knowledge_release_pipeline
 from app.data.quality import build_data_quality_report
-from app.rag.benchmark import load_core_benchmark
-from app.rag.evaluation import compare_evaluation_metrics, evaluate_cases
+from app.rag.benchmark import load_core_benchmark, load_pilot_benchmark
+from app.rag.evaluation import compare_evaluation_metrics, evaluate_cases, matching_pilot_snapshot
 from app.rag.gate import evaluate_release_gate
 from app.rag.release_control import KnowledgeReleaseControl
 from app.rag.runtime import retrieve
@@ -26,9 +26,11 @@ def build_parser() -> argparse.ArgumentParser:
     ingest = subparsers.add_parser("ingest-rag", help="Build a draft Knowledge Release")
     ingest.add_argument("--version")
     ingest.add_argument("--publish", action="store_true")
-    subparsers.add_parser("evaluate-rag", help="Evaluate the active Knowledge Release")
+    evaluate = subparsers.add_parser("evaluate-rag", help="Evaluate the active Knowledge Release")
     gate = subparsers.add_parser("gate-rag", help="Evaluate whether a Knowledge Release can be published")
     gate.add_argument("release_id")
+    for command in (evaluate, gate):
+        command.add_argument("--suite", choices=("core", "pilot-dev", "pilot-holdout"), default="core")
     comparison = subparsers.add_parser("compare-rag", help="Compare two persisted RAG evaluation runs")
     comparison.add_argument("candidate_run_id")
     comparison.add_argument("baseline_run_id")
@@ -56,22 +58,31 @@ async def run(args: argparse.Namespace) -> dict | list[dict]:
             if outcome.gate and not outcome.gate.passed:
                 return {"release": _release_dict(release), "gate": outcome.gate.as_dict()}
             return _release_dict(release)
+        if args.command in {"gate-rag", "evaluate-rag"}:
+            suite = getattr(args, "suite", "core")
+            dataset_name = "core-rag-v1" if suite == "core" else suite
+            cases, dataset_hash = (
+                load_core_benchmark() if suite == "core" else load_pilot_benchmark(suite.removeprefix("pilot-"))
+            )
         if args.command == "evaluate-rag":
-            cases, dataset_hash = load_core_benchmark()
             evaluation = await evaluate_cases(
                 session,
                 cases,
-                dataset_name="core-rag-v1",
+                dataset_name=dataset_name,
                 dataset_hash=dataset_hash,
             )
-            return {"id": evaluation.id, "metrics": evaluation.metrics_json}
+            return {
+                "id": evaluation.id,
+                "dataset_hash": dataset_hash,
+                "metrics": evaluation.metrics_json,
+                "failures": [row["id"] for row in evaluation.case_results if not row["case_correct"]],
+            }
         if args.command == "gate-rag":
-            cases, dataset_hash = load_core_benchmark()
             decision = await evaluate_release_gate(
                 session,
                 args.release_id,
                 cases,
-                dataset_name="core-rag-v1",
+                dataset_name=dataset_name,
                 dataset_hash=dataset_hash,
             )
             return decision.as_dict()
@@ -80,6 +91,10 @@ async def run(args: argparse.Namespace) -> dict | list[dict]:
             baseline = await session.get(RagEvaluationRun, args.baseline_run_id)
             if candidate is None or baseline is None:
                 raise ValueError("Candidate or baseline evaluation run not found.")
+            if (candidate.metrics_json.get("pair_count") or baseline.metrics_json.get("pair_count")) and not (
+                matching_pilot_snapshot(candidate.metrics_json, baseline.metrics_json)
+            ):
+                raise ValueError("Pilot comparisons require the same question, catalog and indexed corpus snapshots.")
             return {
                 "candidate_run_id": candidate.id,
                 "baseline_run_id": baseline.id,

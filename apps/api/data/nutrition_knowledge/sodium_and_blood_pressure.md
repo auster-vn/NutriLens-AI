@@ -1,7 +1,7 @@
 ```json
 {
-  "authority": "WHO / editorial synthesis",
-  "source_url": "https://www.who.int/news-room/fact-sheets/detail/salt-reduction",
+  "review_owner": "nutrition-editor", "authority": "WHO / editorial synthesis",
+  "source_url": "https://www.who.int/news-room/fact-sheets/detail/sodium-reduction",
   "jurisdiction": "global",
   "risk_level": "health",
   "effective_from": "2026-01-01",
@@ -13,8 +13,8 @@
 }
 ```
 
-# Sodium and Salt
+# Natri (sodium) và muối (salt)
 
-Sodium and salt are related but not identical. Product labels may show sodium or salt; salt is approximately sodium multiplied by 2.5.
+Natri là một thành phần của muối. Một gam natri (sodium) tương đương khoảng 2.5 g muối (salt).
 
-For a low sodium goal, compare sodium per 100g/ml and watch processed snacks, instant noodles, sauces, and cured foods.
+Khi so sánh lượng natri giữa hai sản phẩm, hãy dùng cùng đơn vị và cùng mẫu số trên nhãn.

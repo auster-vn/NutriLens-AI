@@ -64,6 +64,23 @@ PHRASE_ALIASES = {
     "ca phe": "coffee",
 }
 
+LEXICAL_STOP_WORDS = {
+    "như", "thế", "nào", "mấy", "bao", "nhiêu", "cho", "mình", "nhung",
+    "nhãn", "nhan", "có", "cua", "của", "nhieu", "the", "nao", "nhu",
+}
+
+LEXICAL_ALIASES = {
+    "nhan dinh duong": "label",
+    "bang nhan": "label",
+    "mau so": "serving",
+    "sua chua": "yogurt",
+    "ngu coc nguyen hat": "fiber",
+    "phu gia": "additives",
+    "bao hoa": "saturated",
+    "dam": "protein",
+    "natri": "sodium",
+}
+
 
 def fold_vietnamese(text: str) -> str:
     decomposed = unicodedata.normalize("NFD", text.casefold().replace("đ", "d"))
@@ -85,4 +102,15 @@ def tokenize(text: str, *, remove_stop_words: bool = False, expand_aliases: bool
         plain = " " + " ".join(TOKEN_PATTERN.findall(fold_vietnamese(text))) + " "
         expanded.extend(alias for phrase, alias in PHRASE_ALIASES.items() if f" {phrase} " in plain)
         tokens = expanded
+    return tokens
+
+
+def lexical_tokens(text: str, *, remove_stop_words: bool = False, expand_aliases: bool = False) -> list[str]:
+    """Lexical changes must not change vectors stored under an existing model ID."""
+    tokens = tokenize(text, remove_stop_words=remove_stop_words, expand_aliases=expand_aliases)
+    if remove_stop_words:
+        tokens = [t for t in tokens if t not in LEXICAL_STOP_WORDS]
+    if expand_aliases:
+        words = " " + " ".join(TOKEN_PATTERN.findall(fold_vietnamese(text))) + " "
+        tokens.extend(alias for phrase, alias in LEXICAL_ALIASES.items() if f" {phrase} " in words)
     return tokens

@@ -4,6 +4,7 @@ import math
 import re
 
 from app.products.label_ocr.ingredients import ALLERGEN_ONTOLOGY
+from app.rag.service import is_unrelated_homonym
 from app.rag.text import fold_vietnamese
 from app.schemas.products import ProductOut
 
@@ -22,14 +23,26 @@ NUTRIENTS = {
 
 def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
     plain = fold_vietnamese(question)
-    if re.search(r"di ung|allerg|\bchua\b|\bcontains?\b|\bco sua khong\b", plain):
+    if is_unrelated_homonym(question):
+        return "Câu hỏi này nằm ngoài thông tin trên nhãn thực phẩm.", True
+    keys = [key for key, (_, pattern) in NUTRIENTS.items() if re.search(pattern, plain)]
+    # Preserve distinctions lost by accent folding (e.g. “của” is not crab).
+    allergen_text = fold_vietnamese(re.sub(r"\b(của|cả|mẹ|trùng)\b", " ", question, flags=re.I))
+    if re.search(r"di ung|allerg", plain) or (
+        not keys and re.search(r"\b(co (the )?chua|chua|contains?|co .+ khong)\b", plain)
+    ):
         specific = {
             key
             for key, aliases in ALLERGEN_ONTOLOGY.items()
-            if any(re.search(rf"\b{re.escape(alias)}\b", plain) for alias in aliases)
+            if any(re.search(rf"\b{re.escape(alias)}\b", allergen_text) for alias in aliases)
         }
-        present = [value for value in product.allergens if not specific or value in specific]
-        possible = [value for value in product.traces if not specific or value in specific]
+
+        def canonical(value: str) -> str:
+            term = fold_vietnamese(value.removeprefix("en:")).strip()
+            return next((key for key, aliases in ALLERGEN_ONTOLOGY.items() if term in aliases), term)
+
+        present = [canonical(v) for v in product.allergens if not specific or canonical(v) in specific]
+        possible = [canonical(v) for v in product.traces if not specific or canonical(v) in specific]
         statements = []
         if present:
             statements.append("Nhãn ghi có chứa: " + ", ".join(present) + ".")
@@ -40,10 +53,10 @@ def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
             subject = ", ".join(sorted(missing)) or "chất gây dị ứng"
             statements.append(f"Nhãn chưa đủ thông tin để xác nhận {subject}.")
         return " ".join(statements), bool(missing or not (present or possible))
-    keys = [key for key, (_, pattern) in NUTRIENTS.items() if re.search(pattern, plain)]
     if "saturated-fat" in keys and "fat" in keys:
         keys.remove("fat")
     serving = bool(re.search(r"\b(khau phan|serving|moi phan)\b", plain))
+    requested_basis = re.search(r"\b100\s*(ml|g(?:am)?)\b", plain)
     generic = not keys
     if generic and not re.search(r"nhan|dinh duong|thanh phan|phu hop|san pham|nutrition|di ung|allerg", plain):
         return "Chưa có bằng chứng trên nhãn để trả lời câu hỏi này.", True
@@ -55,6 +68,10 @@ def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
         label = NUTRIENTS[key][0]
         found = False
         for suffix, denominator in (("100g", "100 g"), ("100ml", "100 ml")):
+            if requested_basis and not serving:
+                suffix_requested = "100ml" if requested_basis.group(1) == "ml" else "100g"
+                if suffix != suffix_requested:
+                    continue
             field_key = f"{key}_{suffix}"
             field = product.label_fields.get(field_key) or {}
             if (
@@ -66,6 +83,8 @@ def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
                 amount, unit = field.get("serving_size"), field.get("serving_unit")
                 size = f" {amount:g} {unit}" if isinstance(amount, (float, int)) and amount > 0 and unit else ""
                 observations.append(f"{label} {field['raw_value']} mỗi khẩu phần{size}")
+                if not size:
+                    observations.append("Nhãn thiếu kích thước khẩu phần để quy đổi về 100 g hoặc 100 ml")
                 found = True
                 break
             if serving:
@@ -86,10 +105,12 @@ def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
         if not found and not generic:
             missing.append(label.lower())
     if missing:
-        observations.append("Thiếu dữ liệu " + ", ".join(missing) + (" theo khẩu phần" if serving else ""))
-    name = product.name or product.barcode
+        observations.append(
+            "Thiếu dữ liệu "
+            + ", ".join(missing)
+            + (" theo khẩu phần" if serving else (" trên " + requested_basis[0] if requested_basis else ""))
+        )
+    name = f"{product.name} ({product.barcode})" if product.name else product.barcode
     return (
-        f"{name} ({product.barcode}). " + ". ".join(observations) + "."
-        if observations
-        else f"{name} ({product.barcode}) chưa có số liệu dinh dưỡng phù hợp."
+        f"{name}. " + ". ".join(observations) + "." if observations else f"{name} chưa có số liệu dinh dưỡng phù hợp."
     ), bool(missing or not observations)
