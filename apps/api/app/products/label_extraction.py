@@ -20,7 +20,7 @@ from app.products.label_ocr.providers import (
 )
 from PIL import Image
 
-EXTRACTOR_VERSION = "document-ai-v7"
+EXTRACTOR_VERSION = "document-ai-v8"
 _package_slot = asyncio.Semaphore(1)
 __all__ = ["LabelImageError", "OcrUnavailableError"]
 

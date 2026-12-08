@@ -46,7 +46,7 @@ def test_bbox_nutrition_parser_pairs_value_with_adjacent_unit():
 
     assert result.nutriments["sodium_100g"] == 0.075
     assert result.fields["sodium_100g"]["source_bbox"] == (400, 60, 430, 82)
-    assert result.fields["sodium_100g"]["parser"] == "bbox-nutrition-v3"
+    assert result.fields["sodium_100g"]["parser"] == "bbox-nutrition-v4"
 
 
 def test_bbox_nutrition_parser_selects_per_100g_column_over_serving_and_dv():
@@ -80,7 +80,7 @@ def test_bbox_nutrition_parser_selects_per_100g_column_over_serving_and_dv():
 @pytest.mark.parametrize(("line", "qualifier", "raw"), [
     ("Chất đạm 5,3 – 9,8 g", "range", "5,3 – 9,8 g"),
     ("Protein 5.3g to 9.8g", "range", "5.3g to 9.8g"),
-    ("Protein (g) ≥ 6", "≥", "≥6"),
+    ("Protein (g) ≥ 6", "≥", "≥6 g"),
     ("Protein ≈4g", "≈", "≈4 g"),
     ("Protein 3 đến 5 g trên 100 g", "range", "3 đến 5 g"),
 ])
@@ -90,6 +90,19 @@ def test_printed_nutrition_bounds_require_review(line, qualifier, raw):
     assert result.nutriments == {} and field["value"] is None
     assert field["raw_value"] == raw and field["qualifier"] == qualifier
     assert field["basis"] == "100g" and field["source_bbox"]
+
+
+def test_answer_preserves_printed_range_and_requires_its_unit():
+    from app.products.evidence import product_answer
+    from app.schemas.products import ProductOut
+
+    label = ProductOut(barcode="0201708011123", label_fields={
+        "proteins_100g": {"basis": "100g", "qualifier": "range", "raw_value": "5,3–9,8g"},
+    })
+    answer, abstained = product_answer("Có bao nhiêu đạm?", label)
+    assert not abstained and "5,3–9,8g/100 g" in answer
+    label.label_fields["proteins_100g"]["raw_value"] = "5,3–9,8"
+    assert product_answer("Có bao nhiêu đạm?", label)[1]
 
 
 def test_parenthetical_nutrient_unit_belongs_to_number_on_same_row():

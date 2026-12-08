@@ -28,6 +28,7 @@ QUALIFIED = re.compile(
     rf"|(?P<operator><=|>=|[<>≤≥~≈≃～])\s*(?P<limit>{NUMERAL}))(?:\s*(?P<unit>{MASS_ENERGY_UNIT}))?",
     re.I,
 )
+PARSER_VERSION = "bbox-nutrition-v4"
 COLUMN_HEADER = re.compile(r"serving|portion|biscuit|khau|phan|[%％]|^\d", re.I)
 
 
@@ -207,6 +208,8 @@ def parse_nutrition_table(
                     raw = qualified["operator"] + qualified["limit"]
                     if qualified["unit"]:
                         raw += " " + qualified["unit"].lower()
+                if not qualified["unit"] and len(row_units) == 1:
+                    raw += " " + row_units[0].lower()
                 fields[dest] = ExtractedField(
                     key=dest,
                     value=None,
@@ -218,7 +221,7 @@ def parse_nutrition_table(
                     confidence=min(document.words[idx].confidence for idx in source),
                     provider_agreement=min(provider_agreement.get(idx, 1.0) for idx in source),
                     source_bbox=union_bbox([document.words[idx].bbox for idx in source]),
-                    parser="bbox-nutrition-v3",
+                    parser=PARSER_VERSION,
                 )
             continue
         if effective.column_bounds:
@@ -239,7 +242,7 @@ def parse_nutrition_table(
                     confidence=raw.confidence,
                     source_bbox=raw.bbox,
                     provider_agreement=provider_agreement.get(indexes[0], 1.0),
-                    parser="bbox-nutrition-v3",
+                    parser=PARSER_VERSION,
                     raw_value=raw.text,
                     basis=basis.name,
                     serving_size=basis.amount,
@@ -292,7 +295,7 @@ def parse_nutrition_table(
             confidence=round(word.confidence * (0.82 + 0.18 * agreement), 3),
             source_bbox=word.bbox,
             provider_agreement=round(agreement, 3),
-            parser="bbox-nutrition-v3",
+            parser=PARSER_VERSION,
             raw_value=f"{op}{raw} {unit}",
             basis=effective.name,
             serving_size=effective.amount,

@@ -80,10 +80,10 @@ def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
                     continue
             field_key = f"{key}_{suffix}"
             field = product.label_fields.get(field_key) or {}
+            raw_has_unit = re.search(r"\d\s*(?:g|mg|kcal|kj)$", str(field.get("raw_value") or ""), re.I)
             if (
                 field.get("basis") == "serving"
-                and field.get("raw_value")
-                and re.search(r"\b(?:g|mg|kcal|kj)$", str(field["raw_value"]), re.I)
+                and raw_has_unit
                 and (serving or field_key not in product.nutriments)
             ):
                 amount, unit = field.get("serving_size"), field.get("serving_unit")
@@ -95,7 +95,7 @@ def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
                 break
             if serving:
                 continue
-            if field.get("qualifier") and field.get("basis") == suffix:
+            if field.get("qualifier") and field.get("basis") == suffix and raw_has_unit:
                 observations.append(f"{label} {field['raw_value']}/{denominator}")
                 found = True
                 break
