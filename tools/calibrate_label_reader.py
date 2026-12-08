@@ -79,7 +79,28 @@ def annotated_spans(row, tags):
         yield span
 
 
+def prepared_file(args):
+    manifest = json.loads((args.prepared / "manifest.json").read_text())
+    name = "public-labels/" + args.action + ".parquet"
+    if manifest["revision"] != REVISION or manifest["upstream_shards_sha256"] != SHARDS:
+        raise ValueError("The prepared labels came from a different source revision")
+    path = args.prepared / name
+    digest = file_hash(path)
+    if digest != manifest["files_sha256"][name]:
+        raise ValueError("Invalid prepared label file checksum")
+    return path, digest
+
+
 def source_rows(args):
+    if getattr(args, "prepared", None):
+        path, _ = prepared_file(args)
+        data = pq.ParquetFile(path)
+        features = json.loads(data.schema_arrow.metadata[b"huggingface"])["info"]["features"]
+        tags = features["ner_tags"]["feature"]["names"]
+        for batch in data.iter_batches(batch_size=12):
+            for row in batch.to_pylist():
+                yield row, tags
+        return
     pilot = {r["gtin"] for r in json.loads(MANIFEST.read_text())["photos"]}
     # Exclude repeated GTINs across splits from all training.
     test_ids = {
@@ -156,12 +177,16 @@ def summarize(results, threshold):
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("action", choices=["fetch", "fit", "test"])
-    cli.add_argument("--cache", required=True, type=Path)
+    source = cli.add_mutually_exclusive_group(required=True)
+    source.add_argument("--cache", type=Path, help="Directory containing the pinned original data shards")
+    source.add_argument("--prepared", type=Path, help="Extracted training-source snapshot for offline fit or test")
     cli.add_argument("--model", type=Path)
     cli.add_argument("--threshold", type=float, help="Frozen development threshold for test")
     add_session_argument(cli)
     args = cli.parse_args()
     if args.action == "fetch":
+        if args.prepared:
+            cli.error("Fetching requires --cache")
         with ThreadPoolExecutor(3) as pool:
             list(pool.map(lambda name: shard(args.cache, name, True), SHARDS))
         return
@@ -177,6 +202,8 @@ def main():
         "reader": file_hash(Path(__file__).resolve().parents[1] / "apps/api/app/products/label_ocr/package_reader.py"),
         "dependencies": {name: version(name) for name in ("rapidocr-onnxruntime", "onnxruntime", "Pillow", "numpy")},
     }
+    if args.prepared:
+        _, inputs["prepared_sha256"] = prepared_file(args)
     with open_session("ocr-" + args.action, args.session, inputs) as journal:
         results, images = recognize_spans(args, journal)
         report = evaluate(args, results, images)
