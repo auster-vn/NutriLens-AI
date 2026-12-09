@@ -1,8 +1,11 @@
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from functools import lru_cache
 from hashlib import sha256
 from time import perf_counter
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.auth.security import get_optional_user
 from app.core.database import get_session
@@ -17,12 +20,33 @@ from app.schemas.rag import ChatRequest, ChatResponse, Citation, RagSearchOut, R
 router = APIRouter(tags=["rag"])
 
 
+@lru_cache(maxsize=2)
+def _standalone_bind(engine: AsyncEngine) -> AsyncEngine:
+    # The option engine shares the existing pool. Connections revert to their
+    # normal isolation when returned, before any later product writes.
+    return engine.execution_options(isolation_level="AUTOCOMMIT")
+
+
+@asynccontextmanager
+async def standalone_rag_session(session: AsyncSession) -> AsyncIterator[AsyncSession]:
+    # Public RAG reads committed documents; its only write is one answer audit.
+    # Avoid a separate network round trip for BEGIN on an otherwise idle session.
+    # Product resolution, pending writes and callers with a transaction keep it.
+    bind = session.bind
+    if isinstance(bind, AsyncEngine) and bind.dialect.name == "postgresql" and not session.in_transaction():
+        async with AsyncSession(_standalone_bind(bind), expire_on_commit=False) as standalone:
+            yield standalone
+    else:
+        yield session
+
+
 @router.post("/api/rag/search", response_model=RagSearchOut)
 async def rag_search(
     request: RagSearchRequest,
     session: AsyncSession = Depends(get_session),
 ) -> RagSearchOut:
-    context = await retrieve(session, request.question, request.limit)
+    async with standalone_rag_session(session) as reader:
+        context = await retrieve(reader, request.question, request.limit)
     return RagSearchOut(
         query=request.question,
         results=[
@@ -59,16 +83,17 @@ async def chat(
             except HTTPException as exc:
                 if exc.status_code not in {404, 502}:
                     raise
-    answer = await answer_with_retrieval(session, request.question, request.barcode, product=product)
-    session.add(
-        RagAnswerAudit(
-            user_id=user.id if user else None,
-            question_hash=sha256(request.question.strip().lower().encode()).hexdigest(),
-            route=answer.route,
-            abstained=answer.abstained,
-            citation_count=len(answer.citations),
-            latency_ms=round((perf_counter() - started_at) * 1000),
+    async with standalone_rag_session(session) as serving:
+        answer = await answer_with_retrieval(serving, request.question, request.barcode, product=product)
+        serving.add(
+            RagAnswerAudit(
+                user_id=user.id if user else None,
+                question_hash=sha256(request.question.strip().lower().encode()).hexdigest(),
+                route=answer.route,
+                abstained=answer.abstained,
+                citation_count=len(answer.citations),
+                latency_ms=round((perf_counter() - started_at) * 1000),
+            )
         )
-    )
-    await session.commit()
+        await serving.commit()
     return answer

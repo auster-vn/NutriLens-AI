@@ -3,14 +3,20 @@
 import asyncio
 import json
 import sys
+from hashlib import sha256
 from io import BytesIO
 
 from app.core.database import SessionLocal
+from app.core.models import RagAnswerAudit
+from app.main import app
 from app.products.label_extraction import extract_label
 from app.rag.benchmark import load_pilot_benchmark
 from app.rag.gate import evaluate_release_gate
 from app.rag.pipeline import active_release
+from app.rag.router import standalone_rag_session
+from httpx import ASGITransport, AsyncClient
 from PIL import Image, ImageDraw, ImageFont
+from sqlalchemy import func, select, text
 
 
 def reference_label() -> bytes:
@@ -29,6 +35,29 @@ def reference_label() -> bytes:
     return output.getvalue()
 
 
+async def check_public_chat():
+    question = "Chất xơ là gì?"
+    count = select(func.count()).select_from(RagAnswerAudit).where(
+        RagAnswerAudit.question_hash == sha256(question.lower().encode()).hexdigest()
+    )
+    async with SessionLocal() as session:
+        async with standalone_rag_session(session) as reader:
+            conn = await reader.connection()
+            assert conn.sync_connection.get_execution_options()["isolation_level"] == "AUTOCOMMIT"
+        async with session.begin():
+            await session.execute(text("SELECT 1"))
+            async with standalone_rag_session(session) as same_transaction:
+                assert same_transaction is session
+            before = await session.scalar(count)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://production-ci") as client:
+        response = await client.post("/api/chat/stream", json={"question": question})
+        response.raise_for_status()
+        result = response.json()
+    async with SessionLocal() as session:
+        assert await session.scalar(count) == before + 1
+    return result["citations"][0]["source"] == "fiber_and_whole_grains.md" and not result["abstained"]
+
+
 async def check():
     document, result = await extract_label(reference_label())
     observed = {k: v.get("suggested_value") for k, v in result.fields.items() if v.get("requires_review")}
@@ -45,9 +74,11 @@ async def check():
                 session, release.id, cases, dataset_name=f"pilot-{split}", dataset_hash=digest,
             )
             suites[split] = decision.as_dict()
-    print(json.dumps({"ocr": {"passed": ocr_ok, "provider": document.provider, "suggestions": observed},
+    chat_ok = await check_public_chat()
+    print(json.dumps({"public_chat_audited": chat_ok,
+                      "ocr": {"passed": ocr_ok, "provider": document.provider, "suggestions": observed},
                       "suites": suites}, ensure_ascii=False, indent=2))
-    return ocr_ok and all(report["passed"] for report in suites.values())
+    return chat_ok and ocr_ok and all(report["passed"] for report in suites.values())
 
 
 if __name__ == "__main__":
