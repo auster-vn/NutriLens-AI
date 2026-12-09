@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class CitationPassage(BaseModel):
@@ -19,6 +19,13 @@ class Citation(BaseModel):
     lexical_score: float | None = None
     semantic_score: float | None = None
     fused_score: float | None = None
+
+
+    @field_validator("source_url")
+    @classmethod
+    def external_source_link(cls, value: str | None) -> str | None:
+        # Historical citations may identify an internal source by name.
+        return value if value and value.startswith(("https://", "http://")) else None
 
 
 class RagSearchRequest(BaseModel):
@@ -43,6 +50,7 @@ class ChatResponse(BaseModel):
     answer: str
     citations: list[Citation]
     abstained: bool = False
+    partial: bool = False
     disclaimer: str
     retrieval_strategy: str = "lexical_fallback"
     release_version: str | None = None

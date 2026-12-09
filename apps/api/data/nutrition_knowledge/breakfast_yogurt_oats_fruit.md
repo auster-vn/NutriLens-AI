@@ -4,7 +4,7 @@
 
 # Bữa sáng với yogurt, yến mạch và trái cây
 
-Yogurt không đường, yến mạch và trái cây tạo thành bữa sáng có protein, chất xơ và carbohydrate. Chọn yogurt không đường hoặc ít đường giúp kiểm soát đường bổ sung; yến mạch nguyên hạt và trái cây nguyên miếng thường tạo cảm giác no tốt hơn nước ép.
+Yogurt không đường, yến mạch và trái cây tạo thành bữa sáng có đạm (protein), chất xơ (fiber) và carbohydrate. Chọn yogurt không đường hoặc ít đường giúp kiểm soát đường bổ sung; yến mạch nguyên hạt và trái cây nguyên miếng thường tạo cảm giác no tốt hơn nước ép.
 
 Bữa ăn nên được điều chỉnh theo nhu cầu: tăng yogurt giàu protein hoặc thêm hạt nếu cần nhiều protein và năng lượng; giảm khẩu phần yến mạch hoặc trái cây khô nếu cần kiểm soát carbohydrate. Người dị ứng sữa hoặc không dung nạp lactose cần chọn sản phẩm thay thế phù hợp và kiểm tra lượng protein, đường bổ sung trên nhãn.
 

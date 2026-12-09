@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.models import DataPipelineRun, RagChunk, RagDocument, RagRelease
-from app.rag.chunking import chunk_document
+from app.rag.chunking import CHUNK_FORMAT, chunk_document
 from app.rag.contracts import IndexedChunk, SourceDocument
 from app.rag.embeddings import create_embedding_provider
 from app.rag.service import has_prompt_injection_risk, load_documents, source_is_current, validate_metadata
@@ -91,6 +91,21 @@ async def _check_release_sources(session: AsyncSession, release: RagRelease) -> 
         raise ValueError("Knowledge sources require review: " + ", ".join(sorted(expired)))
 
 
+def source_rejection(source: SourceDocument) -> dict | None:
+    invalid = validate_metadata(source.metadata)
+    if invalid:
+        return {"filename": source.filename, "reason": "missing_metadata", "fields": invalid}
+    if not source_is_current(source.metadata):
+        reason = "outside_approval_period"
+    elif has_prompt_injection_risk(source.body):
+        reason = "prompt_injection_risk"
+    elif not source.body.strip():
+        reason = "empty_content"
+    else:
+        return None
+    return {"filename": source.filename, "reason": reason}
+
+
 async def ingest_knowledge_release(
     session: AsyncSession,
     *,
@@ -103,6 +118,7 @@ async def ingest_knowledge_release(
         sentence_transformer_model=settings.rag_sentence_transformer_model,
     )
     config = {
+        "chunk_format": CHUNK_FORMAT,
         "chunk_size_tokens": settings.rag_chunk_size_tokens,
         "chunk_overlap_tokens": settings.rag_chunk_overlap_tokens,
         "embedding_dimensions": settings.rag_embedding_dimensions,
@@ -121,17 +137,11 @@ async def ingest_knowledge_release(
         accepted: list[SourceDocument] = []
         rejections: list[dict[str, str | list[str]]] = []
         for source in sources:
-            missing = validate_metadata(source.metadata)
-            if missing:
-                rejections.append({"filename": source.filename, "reason": "missing_metadata", "fields": missing})
-            elif not source_is_current(source.metadata):
-                rejections.append({"filename": source.filename, "reason": "outside_approval_period"})
-            elif has_prompt_injection_risk(source.body):
-                rejections.append({"filename": source.filename, "reason": "prompt_injection_risk"})
-            elif not source.body.strip():
-                rejections.append({"filename": source.filename, "reason": "empty_content"})
-            else:
+            rejection = source_rejection(source)
+            if rejection is None:
                 accepted.append(source)
+            else:
+                rejections.append(rejection)
         if not accepted:
             raise ValueError("No valid approved documents are available for ingestion.")
 

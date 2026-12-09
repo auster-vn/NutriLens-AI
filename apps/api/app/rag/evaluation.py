@@ -2,6 +2,7 @@ import json
 import re
 from collections import defaultdict
 from hashlib import sha256
+from math import ceil
 from pathlib import Path
 from statistics import mean, median
 
@@ -114,11 +115,12 @@ async def evaluate_cases(
                 "route": answer.route,
                 "abstained": answer.abstained,
                 "retrieval_ms": answer.retrieval_ms or 0.0,
+                "retrieval_performed": answer.retrieval_strategy.startswith(("hybrid_", "release_model_mismatch")),
                 "retrieval_trace": answer.retrieval_trace,
                 "slice": case.get("slice") or _infer_slice(case),
             }
         )
-    latencies = sorted(float(result["retrieval_ms"]) for result in results)
+    latencies = sorted(float(result["retrieval_ms"]) for result in results if result["retrieval_performed"])
     pairs: dict[str, list[dict]] = defaultdict(list)
     for row in results:
         if row["pair_id"]:
@@ -161,11 +163,12 @@ async def evaluate_cases(
         "source_recall_at_3": _average(results, "source_recall"),
         "mean_reciprocal_rank": _average(results, "reciprocal_rank"),
         "required_fact_coverage": _average(results, "required_fact_coverage"),
+        "retrieval_sample_count": len(latencies),
         "retrieval_latency_mean_ms": round(mean(latencies), 2) if latencies else 0.0,
         "retrieval_latency_p50_ms": round(median(latencies), 2) if latencies else 0.0,
         "retrieval_latency_p95_ms": round(_percentile(latencies, 0.95), 2) if latencies else 0.0,
         "retrieval_experiment": next(
-            (result["retrieval_trace"].get("spec") for result in results if result.get("retrieval_trace")),
+            (spec for result in results if (spec := (result["retrieval_trace"] or {}).get("spec"))),
             None,
         ),
         "slices": _slice_metrics(results),
@@ -222,7 +225,7 @@ def _average(rows: list[dict], key: str) -> float:
 def _percentile(values: list[float], quantile: float) -> float:
     if not values:
         return 0.0
-    index = min(len(values) - 1, max(0, round((len(values) - 1) * quantile)))
+    index = min(len(values) - 1, max(0, ceil(len(values) * quantile) - 1))
     return values[index]
 
 

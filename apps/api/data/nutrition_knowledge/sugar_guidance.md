@@ -6,7 +6,7 @@
   "risk_level": "health",
   "effective_from": "2026-01-01",
   "expires_at": "2027-01-01",
-  "reviewed_at": "2026-07-10",
+  "reviewed_at": "2026-12-09",
   "evidence_level": "primary",
   "domains": ["nutrition", "sugar", "children"],
   "status": "approved"
@@ -18,3 +18,8 @@
 Để hạn chế đường, bạn có thể so sánh số gam đường trên nhãn dinh dưỡng của hai sản phẩm cùng loại, theo cùng khối lượng hoặc thể tích.
 
 Đường tổng số ghi trên nhãn có thể bao gồm đường tự nhiên trong sữa. Khuyến nghị của WHO về đường tự do áp dụng cho đường thêm vào và đường trong mật ong, siro, nước ép trái cây.
+
+
+## Vì sao cần hạn chế đường bổ sung?
+
+Đường bổ sung là một phần của nhóm đường tự do. WHO khuyến nghị hạn chế đường tự do để giảm nguy cơ sâu răng và thừa cân. Khuyến nghị này cũng tính đường trong mật ong, siro và nước ép trái cây.

@@ -190,6 +190,15 @@ def split_explanation(question: str) -> tuple[str, str]:
     return question, ""
 
 
+def is_independent_definition(question: str) -> bool:
+    plain = fold_vietnamese(question).strip(" ?!.")
+    if not re.fullmatch(r"[\w -]+ (?:la gi|nghia la gi)", plain):
+        return False
+    return not re.search(
+        r"\b(nay|do|no|tren nhan|nhan cua|san pham|barcode|cua toi|cua minh|cua ban)\b", plain
+    )
+
+
 def refers_to_label(question: str) -> bool:
     plain = fold_vietnamese(question)
     return bool(re.search(
@@ -205,7 +214,8 @@ def classify_route(question: str, barcode: str | None = None) -> str:
         # A standalone definition still asks for general knowledge when the
         # chat was opened from a product page.
         if (
-            re.fullmatch(r"[\w -]+ la gi[?!. ]*", lowered)
+            (re.fullmatch(r"[\w -]+ la gi[?!. ]*", lowered)
+             or re.search(r"\blien quan (?:nhu )?the nao\b", lowered))
             and not refers_to_label(question)
             and not re.search(r"\b(nhan|san pham|khau phan|bao nhieu|so gam|100\s*(?:g|ml))\b", lowered)
             and not split_explanation(question)[1]
@@ -285,7 +295,13 @@ def validate_metadata(metadata: dict) -> list[str]:
         "domains",
         "status",
     }
-    return sorted(required - set(metadata))
+    invalid = required - set(metadata)
+    domains = metadata.get("domains")
+    if not isinstance(domains, list) or not domains or not all(isinstance(d, str) and d.strip() for d in domains):
+        invalid.add("domains")
+    if not isinstance(metadata.get("source_url"), str) or not metadata["source_url"].strip():
+        invalid.add("source_url")
+    return sorted(invalid)
 
 
 def has_prompt_injection_risk(content: str) -> bool:

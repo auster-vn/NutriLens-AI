@@ -4,16 +4,7 @@ NutriLens treats nutrition knowledge as versioned data, not loose prompt context
 
 ## Retrieval Path
 
-```text
-Question
-  -> route classifier
-  -> active Knowledge Release
-  -> BM25 lexical score
-  -> embedding cosine score
-  -> reciprocal-rank fusion
-  -> citation assembly
-  -> abstention when evidence is weak
-```
+The [Vietnamese architecture and release plan](RAG_ARCHITECTURE_VI.md) describes request routing, the product and knowledge branches, source eligibility, ranked retrieval, partial answers, evaluation and rollback. Use it alongside this runbook when changing serving behavior.
 
 The default embedding adapter is deterministic feature hashing so local tests and demos are reproducible. Production experiments can switch to a neural adapter:
 

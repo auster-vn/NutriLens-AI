@@ -4,7 +4,7 @@ from math import log
 from app.rag.contracts import IndexedChunk, RetrievalHit
 from app.rag.embeddings import EmbeddingProvider, cosine_similarity
 from app.rag.ranking_model import RANK_WEIGHTS
-from app.rag.text import fold_vietnamese, lexical_tokens
+from app.rag.text import fold_vietnamese, lexical_tokens, question_key
 
 
 class HybridRetriever:
@@ -116,7 +116,11 @@ class HybridRetriever:
                     debug={"query_tokens": query_tokens, "rank_features": list(features)},
                 )
             )
-        hits.sort(key=lambda hit: (hit.fused_score, hit.lexical_score, hit.semantic_score), reverse=True)
+        key = question_key(query)
+        hits.sort(key=lambda hit: (
+            bool(key and any(question_key(h) == key for h in hit.chunk.heading_path)),
+            hit.fused_score, hit.lexical_score, hit.semantic_score,
+        ), reverse=True)
         return hits[:limit]
 
     def _build_document_frequency(self) -> Counter[str]:

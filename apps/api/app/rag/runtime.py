@@ -11,20 +11,22 @@ from app.core.config import get_settings
 from app.core.models import RagRelease
 from app.products.evidence import product_answer
 from app.products.scoring import DISCLAIMER
-from app.rag.chunking import chunk_document
+from app.rag.chunking import CHUNK_FORMAT, chunk_document
 from app.rag.contracts import IndexedChunk, RetrievalHit, SourceDocument
 from app.rag.embeddings import EmbeddingProvider, create_embedding_provider
 from app.rag.experiment import RetrievalExperiment
-from app.rag.pipeline import current_knowledge
+from app.rag.pipeline import current_knowledge, source_rejection
 from app.rag.retrieval import HybridRetriever
 from app.rag.service import (
     classify_route,
+    is_independent_definition,
     is_nutrition_question,
+    is_unrelated_homonym,
     needs_explanation,
     refers_to_label,
-    source_is_current,
     split_explanation,
 )
+from app.rag.text import question_key
 from app.schemas.products import ProductOut
 from app.schemas.rag import ChatResponse, Citation, CitationPassage
 
@@ -98,28 +100,43 @@ async def answer_with_retrieval(
     if route == "rag" and barcode:
         return await _knowledge_answer(session, question, route, release_id=release_id)
     matching_product = product is not None and (not barcode or product.barcode == barcode)
-    if not matching_product and (barcode or refers_to_label(question)):
-        message = ("Chưa lấy được nhãn của mã vạch này để trả lời về sản phẩm." if barcode
-                   else "Bạn gửi mã vạch hoặc quét nhãn để mình xem đúng sản phẩm nhé.")
-        return _direct_answer(route, message, "missing_label")
+    if not matching_product and not (barcode or refers_to_label(question)):
+        return await _knowledge_answer(session, question, route, release_id=release_id)
     if matching_product:
         label, incomplete = product_answer(question, product)
         evidence = {
             "barcode": product.barcode, "version": product.version_id, "source": product.source,
             "verified_at": product.verified_at, "stale": product.stale,
         }
-        if incomplete or not needs_explanation(question):
-            return _direct_answer(route, label, "product_label", abstained=incomplete, evidence=evidence)
-        _, explanation = split_explanation(question)
-        answer = await _knowledge_answer(session, explanation or question, route, release_id=release_id)
-        if answer.citations:
-            answer.answer = label + " " + answer.answer
-        else:
-            answer.answer = label + " Chưa có nguồn còn hiệu lực cho phần giải thích."
-        answer.product_evidence = evidence
-        answer.abstained = False
-        return answer
-    return await _knowledge_answer(session, question, route, release_id=release_id)
+        label_answer = _direct_answer(route, label, "product_label", abstained=incomplete, evidence=evidence)
+    else:
+        label = ("Chưa lấy được nhãn của mã vạch này để trả lời về sản phẩm." if barcode
+                 else "Bạn gửi mã vạch hoặc quét nhãn để mình xem đúng sản phẩm nhé.")
+        label_answer = _direct_answer(route, label, "missing_label")
+
+    _, explanation = split_explanation(question)
+    require_heading = False
+    if label_answer.abstained:
+        # A standalone definition can be supported without the product.
+        # A question about suitability or an unverified amount cannot.
+        if not is_independent_definition(explanation):
+            if not re.match(r"^(vi sao|tai sao) (can|nen) ", question_key(explanation)):
+                return label_answer
+            require_heading = True
+    elif not needs_explanation(question):
+        return label_answer
+
+    answer = await _knowledge_answer(
+        session, explanation or question, route, release_id=release_id, require_heading=require_heading,
+    )
+    if answer.citations:
+        answer.answer = label + "\n\nThông tin chung: " + answer.answer
+    else:
+        answer.answer = label + " Chưa có nguồn còn hiệu lực cho phần giải thích."
+    answer.partial = label_answer.abstained != answer.abstained
+    answer.abstained = label_answer.abstained and answer.abstained
+    answer.product_evidence = label_answer.product_evidence
+    return answer
 
 
 def _direct_answer(
@@ -133,13 +150,26 @@ def _direct_answer(
 
 
 async def _knowledge_answer(
-    session: AsyncSession, question: str, route: str, *, release_id: str | None,
+    session: AsyncSession, question: str, route: str, *, release_id: str | None, require_heading: bool = False,
 ) -> ChatResponse:
-    if not is_nutrition_question(question):
+    if is_unrelated_homonym(question):
         return _direct_answer(route, "Mình chưa có đủ nguồn đáng tin trong kho kiến thức để trả lời chắc chắn.",
                               "outside_knowledge")
     context = await retrieve(session, question, limit=6, release_id=release_id)
-    if not context.hits:
+    hits = context.hits
+    key = question_key(question)
+    exact = [hit for hit in hits if key and any(question_key(h) == key for h in hit.chunk.heading_path)]
+    if exact or require_heading:
+        hits = exact
+    elif not is_nutrition_question(question):
+        # The editorial domains of a currently eligible source can introduce a
+        # new topic without broadening the router to generic words from its body.
+        plain = f" {key} "
+        hits = [hit for hit in hits if any(
+            f" {question_key(domain)} " in plain for domain in hit.chunk.metadata.get("domains", [])
+            if isinstance(domain, str) and domain.strip()
+        )]
+    if not hits:
         return ChatResponse(
             route=route,
             answer="Mình chưa có đủ nguồn đáng tin trong kho kiến thức để trả lời chắc chắn.",
@@ -151,7 +181,7 @@ async def _knowledge_answer(
             retrieval_ms=context.retrieval_ms,
             retrieval_trace=context.trace,
         )
-    citations = _answer_citations(_select_answer_context(context.hits))
+    citations = _answer_citations(_select_answer_context(hits), question)
     if not citations:
         return ChatResponse(
             route=route, answer="Mình chưa tìm được đoạn tài liệu đủ rõ để trả lời câu này.",
@@ -179,7 +209,7 @@ def snapshot_retriever(sources: list[SourceDocument]) -> tuple[HybridRetriever, 
     # or expired source must disappear even when a previous request warmed it.
     material = json.dumps(
         [(s.filename, s.title, s.body, s.metadata) for s in sorted(sources, key=lambda x: x.filename)
-         if source_is_current(s.metadata)], ensure_ascii=False, sort_keys=True,
+         if source_rejection(s) is None], ensure_ascii=False, sort_keys=True,
     )
     settings = get_settings()
     return _snapshot_index(
@@ -199,7 +229,7 @@ def _snapshot_index(
         for draft in chunk_document(SourceDocument(filename, title, body, metadata), size, overlap)
     ]
     embeddings = embedder.embed([draft.content for draft in drafts]) if drafts else []
-    schema = json.dumps([size, overlap, embedder.model_name]).encode()
+    schema = json.dumps([CHUNK_FORMAT, size, overlap, embedder.model_name]).encode()
     version = sha256(schema + b"\n" + material.encode()).hexdigest()[:20]
     chunks = [
         IndexedChunk(
@@ -252,15 +282,39 @@ def _select_answer_context(hits: list[RetrievalHit], primary_limit: int = 3, max
     return selected
 
 
-def _answer_citations(hits: list[RetrievalHit]) -> list[Citation]:
+def _content_phrases(text: str) -> set[tuple[str, str]]:
+    words = question_key(text).split()
+    stop = {"la", "gi", "va", "co", "cua", "cho", "duoc", "nhu", "the", "nao", "khong", "nay", "toi",
+            "tren", "trong", "bao", "nhieu", "quan", "lien", "voi", "can", "sao", "den", "mot"}
+    return {(a, b) for a, b in zip(words, words[1:], strict=False) if a not in stop and b not in stop}
+
+
+def _answer_citations(hits: list[RetrievalHit], question: str) -> list[Citation]:
     # Preserve complementary passages, including any qualification in the same
     # sentence. Each fragment retains its exact supporting chunk.
     citations: dict[str, Citation] = {}
+    query_phrases = _content_phrases(question)
     seen: set[str] = set()
+    paragraphs = []
     for hit in hits:
+        spans = hit.chunk.metadata.get("sentence_word_spans")
+        if spans is None:
+            # Previously published releases do not have source offsets.
+            sentences = re.split(r"(?<=[.!?])\s+", hit.chunk.content.strip())
+            included = [s for s in sentences if s[:1].isupper() and s.endswith((".", "!", "?"))][:3]
+        else:
+            words = hit.chunk.content.split()
+            included = [" ".join(words[start:end]) for start, end in spans]
+        # Bring a requested subtopic to the front. Keep its entire paragraph
+        # together so a qualification in the next sentence stays visible.
+        specific = query_phrases - _content_phrases(hit.chunk.source_title)
+        matches = len(specific & _content_phrases(" ".join(included)))
+        paragraphs.append((hit, included, matches))
+    # Keep retrieval order between sources; reorder evidence only within a source.
+    source_order = {source: i for i, source in enumerate(dict.fromkeys(h.chunk.source_filename for h in hits))}
+    paragraphs.sort(key=lambda item: (source_order[item[0].chunk.source_filename], -item[2]))
+    for hit, included, _ in paragraphs:
         source = hit.chunk.source_filename
-        sentences = re.split(r"(?<=[.!?])\s+", hit.chunk.content.strip())
-        included = [s for s in sentences if s[:1].isupper()][:3]
         for sentence in included:
             normalized = " ".join(sentence.casefold().split())
             if normalized in seen:

@@ -99,6 +99,10 @@ def fold_vietnamese(text: str) -> str:
     return "".join(ch for ch in decomposed if not unicodedata.combining(ch))
 
 
+def question_key(text: str) -> str:
+    return " ".join(TOKEN_PATTERN.findall(fold_vietnamese(text)))
+
+
 def tokenize(text: str, *, remove_stop_words: bool = False, expand_aliases: bool = False) -> list[str]:
     tokens = [
         token.lower()

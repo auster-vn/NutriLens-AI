@@ -5,7 +5,7 @@ import { ArrowUp, Barcode, Sprout, User, Clock, BookOpen, MessageCircle } from "
 import { apiFetch, toUserMessage } from "@/lib/api";
 
 type ChatResult = {
-  product_evidence?: { barcode: string; version: string; source: string; stale: boolean };
+  product_evidence?: { barcode: string; version: string | null; source: string; stale: boolean };
   route: string;
   answer: string;
   citations: Array<{
@@ -17,6 +17,7 @@ type ChatResult = {
     fused_score?: number | null;
   }>;
   abstained: boolean;
+  partial?: boolean;
   disclaimer: string;
   retrieval_strategy: string;
   release_version?: string | null;
@@ -29,6 +30,7 @@ type Message = {
   content: string;
   route?: string;
   abstained?: boolean;
+  partial?: boolean;
   citations?: ChatResult["citations"];
   retrievalStrategy?: string;
   releaseVersion?: string | null;
@@ -83,6 +85,7 @@ export function ChatPanel() {
           content: result.answer,
           route: result.route,
           abstained: result.abstained,
+          partial: result.partial,
           evidence: result.product_evidence,
           citations: result.citations,
           retrievalStrategy: result.retrieval_strategy,
@@ -131,7 +134,7 @@ export function ChatPanel() {
 
               {message.route ? (
                 <span className="badge">
-                  {message.route}{message.abstained ? " · từ chối" : ""}
+                  {message.route}{message.partial ? " · trả lời một phần" : message.abstained ? " · thiếu bằng chứng" : ""}
                 </span>
               ) : null}
               {message.retrievalMs != null ? (
@@ -143,11 +146,11 @@ export function ChatPanel() {
             </div>
 
             {/* Content */}
-            <p style={{ margin: 0, fontSize: 14, lineHeight: 1.7, color: "var(--ink-2)" }}>
+            <p style={{ margin: 0, whiteSpace: "pre-line", fontSize: 14, lineHeight: 1.7, color: "var(--ink-2)" }}>
               {message.content}
             </p>
 
-            {message.evidence && <p className="muted">Nhãn {message.evidence.barcode} · phiên bản {message.evidence.version.slice(0, 8)}{message.evidence.stale && " · bản lưu cũ"}</p>}
+            {message.evidence && <p className="muted">Nhãn {message.evidence.barcode}{message.evidence.version && ` · phiên bản ${message.evidence.version.slice(0, 8)}`}{message.evidence.stale && " · bản lưu cũ"}</p>}
             {/* Citations */}
             {message.citations?.length ? (
               <div style={{ marginTop: 16 }}>

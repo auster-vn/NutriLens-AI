@@ -84,3 +84,96 @@ async def test_cached_sources_follow_withdrawal_and_reapproval(rag_session, monk
     assert runtime.snapshot_retriever([source])[0] is before
     expired, _ = runtime.snapshot_retriever([replace(source, metadata={**meta, "expires_at": "2020-01-02"})])
     assert expired.chunks == []
+
+
+@pytest.mark.parametrize("indexed", [False, True])
+async def test_evidence_paths_for_compound_questions_and_new_domains(rag_session, indexed):
+    from app.rag.pipeline import _activate_release, ingest_knowledge_release
+
+    if indexed:
+        release = await ingest_knowledge_release(rag_session)
+        await _activate_release(rag_session, release.id)
+
+    async def ask(question, product=None):
+        barcode = product.barcode if product else None
+        return await runtime.answer_with_retrieval(rag_session, question, barcode, product=product)
+
+    for question, expected_source in [
+        ("Hộp này có bao nhiêu đường và đường bổ sung là gì?", "added_sugars_on_labels.md"),
+        ("Hop nay co bao nhieu duong va vi sao can han che duong bo sung?", "sugar_guidance.md"),
+    ]:
+        answer = await ask(question)
+        assert answer.partial and not answer.abstained and answer.product_evidence is None
+        label, knowledge = answer.answer.split("\n\nThông tin chung: ")
+        assert "mã vạch" in label and not any(ch.isdigit() for ch in label)
+        assert answer.citations[0].source == expected_source
+        assert all(p.snippet in knowledge for c in answer.citations for p in c.passages)
+
+    question = "Hộp này có bao nhiêu đường và đường bổ sung này là gì?"
+    missing = await ask(question)
+    assert missing.abstained and not missing.partial and not missing.citations
+    missing = await ask("Hộp này có bao nhiêu đường và vì sao cần dùng nó?")
+    assert missing.abstained and not missing.partial and not missing.citations
+
+    product = ProductOut(barcode="4006381333931", source="package_ocr_reviewed", version_id="a" * 64)
+    question = "Hộp này có bao nhiêu đường và vì sao cần hạn chế đường bổ sung?"
+    partial = await ask(question, product)
+    assert partial.partial and "Thiếu dữ liệu đường" in partial.answer and "WHO" in partial.answer
+    assert partial.product_evidence["version"] == product.version_id
+    product.nutriments = {"sugars_100ml": 4}
+    complete = await ask(question, product)
+    assert not complete.partial and not complete.abstained and complete.citations
+    assert "4 g/100 ml" in complete.answer and "WHO" in complete.answer
+
+    domain = await ask("Caffeine và giấc ngủ liên quan thế nào?")
+    assert not domain.abstained and domain.citations[0].source == "coffee_and_caffeine.md"
+    assert "giấc ngủ" in domain.answer
+    selected = await ask("Caffeine và giấc ngủ liên quan thế nào?", product)
+    assert selected.route == "rag" and selected.product_evidence is None and selected.citations
+    assert (await ask("Một hợp chất XZ-991 có màu gì?")).abstained
+    recipe = await ask("Yến mạch qua đêm theo công thức Purdue?")
+    assert recipe.citations[0].source == "overnight_oatmeal_purdue.md"
+    assert "8 g đạm" in recipe.answer and "3 g chất xơ" in recipe.answer and "mỗi khẩu phần" in recipe.answer
+
+
+def test_sentence_spans_exclude_cross_heading_overlap_and_truncated_sentences():
+    from app.rag.chunking import chunk_document
+
+    long_sentence = " ".join(["Câu"] + ["dài"] * 32) + "."
+    source = SourceDocument("f.md", "Test", "# Phần A\n\nNhận xét cũ.\n\n## Phần B\n\n"
+                            + long_sentence + " 12 g là ví dụ. “Câu tiếp theo.”", {})
+    chunks = chunk_document(source, max_tokens=16, overlap_tokens=4)
+    snippets = []
+    for chunk in chunks:
+        words = chunk.content.split()
+        for start, end in chunk.metadata["sentence_word_spans"]:
+            assert 0 <= start < end <= len(words)
+            snippet = " ".join(words[start:end])
+            if chunk.heading_path[-1] == "Phần B":
+                assert snippet != "Nhận xét cũ."
+            snippets.append(snippet)
+    assert set(snippets) == {"Nhận xét cũ.", "12 g là ví dụ.", "“Câu tiếp theo.”"}
+
+
+async def test_retrieval_latency_counts_only_requests_that_reached_retrieval(rag_session):
+    from app.rag.evaluation import _percentile, evaluate_cases
+
+    evaluation = await evaluate_cases(rag_session, [
+        {"question": "Chỉ đường đến ga?", "should_abstain": True},
+        {"question": "Caffeine và giấc ngủ liên quan thế nào?", "should_abstain": False},
+    ], dataset_name="latency-regression", dataset_hash="fixture")
+    assert evaluation.metrics_json["retrieval_sample_count"] == 1
+    assert evaluation.metrics_json["retrieval_latency_p95_ms"] == evaluation.case_results[1]["retrieval_ms"]
+    assert _percentile(list(range(1, 13)), 0.95) == 12
+
+
+async def test_snapshot_and_draft_apply_same_source_admission(rag_session, monkeypatch):
+    from app.rag.pipeline import ingest_knowledge_release
+    from app.rag.service import load_documents
+
+    valid = next(doc for doc in load_documents() if doc.filename == "coffee_and_caffeine.md")
+    withheld = replace(valid, filename="missing-source.md", metadata={**valid.metadata, "source_url": ""})
+    monkeypatch.setattr("app.rag.pipeline.load_documents", lambda: [valid, withheld])
+    for release_id in (None, (await ingest_knowledge_release(rag_session)).id):
+        result = await runtime.retrieve(rag_session, "caffeine", release_id=release_id)
+        assert {hit.chunk.source_filename for hit in result.hits} == {valid.filename}

@@ -1,8 +1,12 @@
+import re
+from bisect import bisect_left
 from dataclasses import dataclass
 from hashlib import sha256
 
 from app.rag.contracts import ChunkDraft, SourceDocument
 from app.rag.text import tokenize
+
+CHUNK_FORMAT = "markdown-sentence-spans-v1"
 
 
 @dataclass(frozen=True)
@@ -48,6 +52,11 @@ def chunk_document(document: SourceDocument, max_tokens: int = 140, overlap_toke
     previous_tail: list[str] = []
     for block in markdown_blocks(document.body):
         words = block.text.split()
+        # Offsets refer to words in the source paragraph. The overlap is useful
+        # for retrieval, but a citation may quote only a complete source sentence.
+        boundaries = [0, *(i for i, word in enumerate(words, 1) if re.search(r'[.!?][”"’)]*$', word))]
+        if boundaries[-1] != len(words):
+            boundaries.append(len(words))
         cursor = 0
         while cursor < len(words):
             prefix = previous_tail if cursor == 0 else words[max(0, cursor - overlap_tokens) : cursor]
@@ -56,6 +65,13 @@ def chunk_document(document: SourceDocument, max_tokens: int = 140, overlap_toke
             if not content_words:
                 break
             content = " ".join(content_words).strip()
+            origin = cursor - len(prefix)
+            start = bisect_left(boundaries, max(origin, 0))
+            end = min(cursor + capacity, len(words))
+            sentence_spans = []
+            while start + 1 < len(boundaries) and boundaries[start + 1] <= end:
+                sentence_spans.append([boundaries[start] - origin, boundaries[start + 1] - origin])
+                start += 1
             chunks.append(
                 ChunkDraft(
                     source_filename=document.filename,
@@ -67,7 +83,7 @@ def chunk_document(document: SourceDocument, max_tokens: int = 140, overlap_toke
                     content=content,
                     content_hash=sha256(content.encode()).hexdigest(),
                     token_count=len(tokenize(content)),
-                    metadata=dict(document.metadata),
+                    metadata={**document.metadata, "sentence_word_spans": sentence_spans},
                 )
             )
             cursor += capacity
