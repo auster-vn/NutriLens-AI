@@ -295,12 +295,13 @@ async def active_release(session: AsyncSession) -> RagRelease | None:
     return await session.scalar(select(RagRelease).where(RagRelease.status == "published"))
 
 
-async def indexed_chunks(session: AsyncSession, release_id: str) -> list[IndexedChunk]:
-    result = await session.execute(
-        select(RagChunk)
-        .where(RagChunk.release_id == release_id)
-        .order_by(RagChunk.source_filename, RagChunk.chunk_index)
-    )
+async def indexed_chunks(
+    session: AsyncSession, release_id: str, *, food_keys: frozenset[str] = frozenset(),
+) -> list[IndexedChunk]:
+    query = select(RagChunk).where(RagChunk.release_id == release_id)
+    if food_keys:
+        query = query.where(RagChunk.metadata_json["food_key"].as_string().in_(sorted(food_keys)))
+    result = await session.execute(query.order_by(RagChunk.source_filename, RagChunk.chunk_index))
     return [
         IndexedChunk(
             id=chunk.id,

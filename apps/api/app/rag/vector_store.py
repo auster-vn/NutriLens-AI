@@ -4,6 +4,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.rag.contracts import IndexedChunk
+from app.rag.food_lookup import food_lookup
 from app.rag.pipeline import indexed_chunks
 from app.rag.text import lexical_tokens
 
@@ -16,7 +17,7 @@ with lexical as (
            ) desc
          ) as lexical_rank
   from rag_chunks
-  where release_id = :release_id
+  where release_id = :release_id and metadata_json ->> 'food_key' is null
     and to_tsvector('simple', source_title || ' ' || content) @@ websearch_to_tsquery('simple', :query_text)
   order by ts_rank_cd(
     to_tsvector('simple', source_title || ' ' || content), websearch_to_tsquery('simple', :query_text)
@@ -26,7 +27,7 @@ with lexical as (
   select id,
          row_number() over (order by embedding_vector <=> cast(:query_vector as vector)) as semantic_rank
   from rag_chunks
-  where release_id = :release_id and embedding_vector is not null
+  where release_id = :release_id and metadata_json ->> 'food_key' is null and embedding_vector is not null
   order by embedding_vector <=> cast(:query_vector as vector)
   limit :candidate_limit
 ), candidates as (
@@ -84,6 +85,10 @@ class PgvectorCandidateStore:
         query_embedding: list[float],
         limit: int,
     ) -> list[IndexedChunk]:
+        foods = food_lookup(query)
+        if foods.keys:
+            # Exact entity lookup precedes the ANN limit, including for unsigned Vietnamese.
+            return await indexed_chunks(session, release_id, food_keys=foods.keys)
         query_terms = lexical_tokens(query, remove_stop_words=True, expand_aliases=True)
         result = await session.execute(
             text(PGVECTOR_CANDIDATE_SQL),

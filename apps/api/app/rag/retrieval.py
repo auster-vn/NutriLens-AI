@@ -3,6 +3,7 @@ from math import log
 
 from app.rag.contracts import IndexedChunk, RetrievalHit
 from app.rag.embeddings import EmbeddingProvider, cosine_similarity
+from app.rag.food_lookup import food_lookup
 from app.rag.ranking_model import RANK_WEIGHTS
 from app.rag.text import fold_vietnamese, lexical_tokens, question_key
 
@@ -52,9 +53,14 @@ class HybridRetriever:
         if not self.chunks or limit <= 0:
             return []
         query_tokens = [fold_vietnamese(t) for t in lexical_tokens(query, remove_stop_words=True, expand_aliases=True)]
+        lookup = food_lookup(query)
+        query_tokens.extend(sorted(lookup.keys))
         if query_embedding is None:
             query_embedding = self.embedding_provider.embed([query])[0]
-        lexical_scores = [self._bm25(query_tokens, index) for index in range(len(self.chunks))]
+        lexical_scores = [
+            self._bm25(query_tokens, index) if lookup.accepts(chunk.metadata) else 0.0
+            for index, chunk in enumerate(self.chunks)
+        ]
         semantic_scores = [cosine_similarity(query_embedding, chunk.embedding) for chunk in self.chunks]
         lexical_order = sorted(range(len(self.chunks)), key=lambda index: lexical_scores[index], reverse=True)
         # Semantic similarity refines grounded lexical candidates. Feature-hash
@@ -118,6 +124,7 @@ class HybridRetriever:
             )
         key = question_key(query)
         hits.sort(key=lambda hit: (
+            bool(lookup.keys and lookup.view is None and hit.chunk.metadata.get("food_view") == "identity"),
             bool(key and any(question_key(h) == key for h in hit.chunk.heading_path)),
             hit.fused_score, hit.lexical_score, hit.semantic_score,
         ), reverse=True)

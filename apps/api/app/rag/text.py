@@ -136,7 +136,10 @@ def lexical_tokens(text: str, *, remove_stop_words: bool = False, expand_aliases
         # sugar. Similarly ca in ca phe denotes coffee rather than fish.
         if plain[i] == "duong" and i > 0 and plain[i - 1] == "dinh":
             continue
-        if plain[i] == "ca" and plain[i + 1:i + 2] == ["phe"]:
+        if plain[i] == "ca" and (
+            (i + 1 < len(plain) and plain[i + 1] in {"phe", "chua", "rot", "tim"})
+            or (i > 0 and plain[i - 1] in {"diep", "dap", "giap"})
+        ):
             continue
         expanded.extend(sorted(TOKEN_ALIASES.get(word, ())))
     phrase_text = " " + " ".join(plain) + " "

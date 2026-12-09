@@ -57,6 +57,14 @@ flowchart TD
 
 Kiểm tra truy xuất bằng Recall@3 ≥ 0,80, MRR ≥ 0,70 và p95 ≤ 250 ms. P95 dùng vị trí ⌈0,95 × N⌉ trong các lượt thực sự đi vào truy xuất, gồm cả lượt tìm mà không có bằng chứng. Trả lời trực tiếp từ nhãn không được tính thành lượt truy xuất 0 ms. Cặp có/không dấu chỉ đạt khi cả hai câu đạt. Điểm trích đúng tài liệu và kiểm tra số liệu không đo được toàn bộ ý nghĩa của từng nhận định. Chấm độc lập mức hỗ trợ của nguồn và độ dễ hiểu là bước riêng của pilot. [ARES](https://aclanthology.org/2024.naacl-long.20/) · [Quy trình chấm của dự án](RAG_EVALUATION.md)
 
+## Dữ liệu rau Việt Nam
+
+Kho bổ sung 18 mục tra thành phần trên 100 g phần ăn được và 5 mục nhận diện thực vật, bao phủ 19 loại rau. Mỗi mục định lượng ghi tên thực phẩm, năm xuất bản, mã thực phẩm, trang in và liên kết đến đúng trang PDF. Chỉ tiêu xơ giữ tên phương pháp *celluloza* của bảng gốc. Ô trống không được quy thành số 0. [Bảng thành phần thực phẩm Việt Nam 2007](https://www.fao.org/fileadmin/templates/food_composition/documents/pdf/VTN_FCT_2007.pdf#page=173)
+
+Bộ tra tên ưu tiên cụm dài nhất, xử lý tiếng Việt bỏ dấu và tên đồng nghĩa trước bước xếp hạng. Ví dụ “rau diếp”, “rau diếp cá” và “rau má rừng” có mã riêng. Câu hỏi cần số liệu lọc tiếp theo chỉ tiêu và dạng thực phẩm. Nếu nguồn phù hợp hết hạn hoặc chưa có số liệu, hệ thống báo thiếu bằng chứng. Trên PostgreSQL, truy vấn tên chọn các đoạn cùng mã thực phẩm ngay từ cơ sở dữ liệu.
+
+Khi bổ sung thực phẩm, ghi tên và biến thể trong `food_lookup.py`, gắn cùng `food_key` cho các tài liệu liên quan và tách nguồn nhận diện khỏi nguồn định lượng. Mỗi ca thử tiếng Việt ghi rõ nguồn mong đợi, số liệu hoặc hành vi từ chối. Bộ kiểm tra được thực thi trên cả snapshot và release. [Các ca nghiệm thu](../tests/evaluation/vietnamese_food_names.jsonl)
+
 ## Vận hành và khôi phục
 
 Đường công khai đi qua Netlify đến dịch vụ Render. Git quản lý mã, corpus đóng gói và thay đổi định dạng chỉ mục. PostgreSQL quản lý release xuất bản và các lần đánh giá. Đưa thay đổi Markdown vào một hệ thống đang có release bằng quy trình tạo draft, chạy gate và publish trong runbook. Snapshot sử dụng ngay corpus đi kèm ảnh triển khai khi chưa có release đang hoạt động. [Runbook](RAG_RUNBOOK.md)

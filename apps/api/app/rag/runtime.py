@@ -15,6 +15,7 @@ from app.rag.chunking import CHUNK_FORMAT, chunk_document
 from app.rag.contracts import IndexedChunk, RetrievalHit, SourceDocument
 from app.rag.embeddings import EmbeddingProvider, create_embedding_provider
 from app.rag.experiment import RetrievalExperiment
+from app.rag.food_lookup import food_lookup
 from app.rag.pipeline import current_knowledge, source_rejection
 from app.rag.retrieval import HybridRetriever
 from app.rag.service import (
@@ -79,7 +80,7 @@ async def retrieve(
         }
     # Feature hashing adds recall but lexical evidence remains the safety gate.
     hits = [hit for hit in hits if hit.lexical_score > 0]
-    if hits:
+    if hits and not food_lookup(question).keys:
         relative_floor = hits[0].fused_score * 0.72
         hits = [hit for hit in hits if hit.fused_score >= relative_floor]
     return RetrievalContext(
@@ -159,7 +160,10 @@ async def _knowledge_answer(
     hits = context.hits
     key = question_key(question)
     exact = [hit for hit in hits if key and any(question_key(h) == key for h in hit.chunk.heading_path)]
-    if exact or require_heading:
+    lookup = food_lookup(question)
+    if lookup.keys and not lookup.keys.issubset({hit.chunk.metadata.get("food_key") for hit in hits}):
+        hits = []
+    elif require_heading or (exact and not lookup.keys):
         hits = exact
     elif not is_nutrition_question(question):
         # The editorial domains of a currently eligible source can introduce a
@@ -170,9 +174,13 @@ async def _knowledge_answer(
             if isinstance(domain, str) and domain.strip()
         )]
     if not hits:
+        message = "Mình chưa có đủ nguồn đáng tin trong kho kiến thức để trả lời chắc chắn."
+        if lookup.keys:
+            message = ("Mình chưa có số liệu cho đúng thực phẩm và dạng chế biến bạn hỏi."
+                       if lookup.nutrients else "Mình chưa có tài liệu về loại rau này hỗ trợ kết luận bạn hỏi.")
         return ChatResponse(
             route=route,
-            answer="Mình chưa có đủ nguồn đáng tin trong kho kiến thức để trả lời chắc chắn.",
+            answer=message,
             citations=[],
             abstained=True,
             disclaimer=DISCLAIMER,

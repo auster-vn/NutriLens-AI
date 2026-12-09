@@ -1,0 +1,35 @@
+{"id":"vn-food-01","question":"rau diếp cá","expected_route":"rag","should_abstain":false,"expected_sources":["diep_ca_identity.md","diep_ca_composition.md"],"required_facts":["Houttuynia cordata","22 kcal"]}
+{"id":"vn-food-02","question":"rau diep ca","expected_route":"rag","should_abstain":false,"expected_sources":["diep_ca_identity.md","diep_ca_composition.md"],"required_facts":["Houttuynia cordata","22 kcal"]}
+{"id":"vn-food-03","question":"dấp cá","expected_route":"rag","should_abstain":false,"expected_sources":["diep_ca_identity.md","diep_ca_composition.md"],"required_facts":["Houttuynia cordata","22 kcal"]}
+{"id":"vn-food-04","question":"rau giấp cá","expected_route":"rag","should_abstain":false,"expected_sources":["diep_ca_identity.md","diep_ca_composition.md"],"required_facts":["Houttuynia cordata","22 kcal"]}
+{"id":"vn-food-05","question":"Houttuynia cordata","expected_route":"rag","should_abstain":false,"expected_sources":["diep_ca_identity.md","diep_ca_composition.md"],"required_facts":["Houttuynia cordata","22 kcal"]}
+{"id":"vn-food-06","question":"fish mint","expected_route":"rag","should_abstain":false,"expected_sources":["diep_ca_identity.md","diep_ca_composition.md"],"required_facts":["Houttuynia cordata","22 kcal"]}
+{"id":"vn-food-07","question":"100g rau diếp cá bao nhiêu calo?","expected_route":"rag","should_abstain":false,"expected_sources":["diep_ca_composition.md"],"required_facts":["22 kcal","100 g"]}
+{"id":"vn-food-08","question":"Diep ca co bao nhieu dam?","expected_route":"rag","should_abstain":false,"expected_sources":["diep_ca_composition.md"],"required_facts":["2,9 g đạm","100 g"]}
+{"id":"vn-food-09","question":"Rau diếp có bao nhiêu năng lượng?","expected_route":"rag","should_abstain":false,"expected_sources":["rau_diep_composition.md"],"required_facts":["14 kcal","100 g"]}
+{"id":"vn-food-10","question":"Rau má có bao nhiêu đạm?","expected_route":"rag","should_abstain":false,"expected_sources":["rau_ma_composition.md"],"required_facts":["3,2 g đạm","100 g"]}
+{"id":"vn-food-11","question":"Rau má rừng có bao nhiêu đạm?","expected_route":"rag","should_abstain":false,"expected_sources":["rau_ma_rung_composition.md"],"required_facts":["3,1 g đạm","100 g"]}
+{"id":"vn-food-12","question":"Mùi tàu có bao nhiêu đạm?","expected_route":"rag","should_abstain":false,"expected_sources":["ngo_gai_composition.md"],"required_facts":["2,1 g đạm","100 g"]}
+{"id":"vn-food-13","question":"100 g rau mùi có bao nhiêu đạm?","expected_route":"rag","should_abstain":false,"expected_sources":["ngo_ri_composition.md"],"required_facts":["2,6 g đạm","100 g"]}
+{"id":"vn-food-14","question":"Tía tô có bao nhiêu vitamin C?","expected_route":"rag","should_abstain":false,"expected_sources":["tia_to_composition.md"],"required_facts":["13 mg vitamin C","100 g"]}
+{"id":"vn-food-15","question":"Rau răm có bao nhiêu kcal?","expected_route":"rag","should_abstain":false,"expected_sources":["rau_ram_composition.md"],"required_facts":["30 kcal","100 g"]}
+{"id":"vn-food-16","question":"Rau kinh giới có bao nhiêu calo?","expected_route":"rag","should_abstain":false,"expected_sources":["kinh_gioi_composition.md"],"required_facts":["22 kcal","100 g"]}
+{"id":"vn-food-17","question":"Mồng tơi có bao nhiêu năng lượng?","expected_route":"rag","should_abstain":false,"expected_sources":["mong_toi_composition.md"],"required_facts":["14 kcal","100 g"]}
+{"id":"vn-food-18","question":"Xà lách có bao nhiêu năng lượng?","expected_route":"rag","should_abstain":false,"expected_sources":["xa_lach_composition.md"],"required_facts":["17 kcal","100 g"]}
+{"id":"vn-food-19","question":"Rau muống cung cấp bao nhiêu đạm?","expected_route":"rag","should_abstain":false,"expected_sources":["rau_muong_composition.md"],"required_facts":["3,2 g đạm","100 g"]}
+{"id":"vn-food-20","question":"Bao nhieu calo trong rau ngot?","expected_route":"rag","should_abstain":false,"expected_sources":["rau_ngot_composition.md"],"required_facts":["35 kcal","100 g"]}
+{"id":"vn-food-21","question":"Ngò om có bao nhiêu calo?","expected_route":"rag","should_abstain":false,"expected_sources":["rau_ngo_composition.md"],"required_facts":["15 kcal","100 g"]}
+{"id":"vn-food-22","question":"É quế là rau gì?","expected_route":"rag","should_abstain":false,"expected_sources":["hung_que_identity.md"],"required_facts":["Ocimum basilicum"]}
+{"id":"vn-food-23","question":"So sánh đạm trong rau diếp cá và rau má.","expected_route":"rag","should_abstain":false,"expected_sources":["diep_ca_composition.md","rau_ma_composition.md"],"required_facts":["2,9 g đạm","3,2 g đạm"]}
+{"id":"vn-food-24","question":"Cá hồi có omega-3 không?","expected_route":"rag","should_abstain":false,"expected_sources":["fish_and_seafood.md"],"required_facts":["omega-3"]}
+{"id":"vn-food-25","question":"Rau diếp cá có bao nhiêu đường?","expected_route":"rag","should_abstain":true,"expected_sources":[],"required_facts":[]}
+{"id":"vn-food-26","question":"Húng quế bao nhiêu vitamin C?","expected_route":"rag","should_abstain":true,"expected_sources":[],"required_facts":[]}
+{"id":"vn-food-27","question":"Bao nhieu calo trong nuoc ep diep ca?","expected_route":"rag","should_abstain":true,"expected_sources":[],"required_facts":[]}
+{"id":"vn-food-28","question":"Bột diếp cá sấy khô có bao nhiêu calo?","expected_route":"rag","should_abstain":true,"expected_sources":[],"required_facts":[]}
+{"id":"vn-food-29","question":"Rau diếp cá chữa bệnh gì?","expected_route":"rag","should_abstain":true,"expected_sources":[],"required_facts":[]}
+{"id":"vn-food-30","question":"100 g rau má có bao nhiêu chất béo?","expected_route":"rag","should_abstain":true,"expected_sources":[],"required_facts":[]}
+{"id":"vn-food-31","question":"Hộp nước diếp cá này có bao nhiêu đường?","expected_route":"product","should_abstain":true,"expected_sources":[],"required_facts":["mã vạch"]}
+{"id":"vn-food-32","question":"Ca chua bao nhieu calo?","expected_route":"rag","should_abstain":false,"expected_sources":["ca_chua_composition.md"],"required_facts":["20 kcal","100 g"]}
+{"id":"vn-food-33","question":"Ăn cà tím có bao nhiêu chất xơ?","expected_route":"rag","should_abstain":false,"expected_sources":["ca_tim_composition.md"],"required_facts":["1,5 g xơ","100 g"]}
+{"id":"vn-food-34","question":"100 g ca rot co bao nhieu dam?","expected_route":"rag","should_abstain":false,"expected_sources":["ca_rot_composition.md"],"required_facts":["1,5 g đạm","100 g"]}
+{"id":"vn-food-35","question":"Lá lốt có bao nhiêu vitamin C?","expected_route":"rag","should_abstain":false,"expected_sources":["la_lot_composition.md"],"required_facts":["34 mg vitamin C","100 g"]}

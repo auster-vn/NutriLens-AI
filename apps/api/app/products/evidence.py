@@ -4,6 +4,7 @@ import math
 import re
 
 from app.products.label_ocr.ingredients import ALLERGEN_ONTOLOGY
+from app.rag.food_lookup import asks_for_ingredient, food_lookup, without_food_names
 from app.rag.service import is_unrelated_homonym, split_explanation
 from app.rag.text import fold_vietnamese
 from app.schemas.products import ProductOut
@@ -35,8 +36,14 @@ def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
         if re.search(pattern, nutrient_text):
             keys.append(key)
             nutrient_text = re.sub(pattern, " ", nutrient_text)
+    if not keys and asks_for_ingredient(label_question) and not re.search(r"di ung|allerg", plain):
+        ingredients = (product.ingredients_text or "").strip()
+        if not ingredients or not food_lookup(label_question).keys.issubset(food_lookup(ingredients).keys):
+            return "Nhãn chưa đủ thông tin để xác nhận loại rau trong thành phần.", True
+        return "Thành phần ghi trên nhãn: " + ingredients, False
     # Preserve distinctions lost by accent folding (e.g. “của” is not crab).
     allergen_text = fold_vietnamese(re.sub(r"\b(của|cả|mẹ|trùng)\b", " ", label_question, flags=re.I))
+    allergen_text = without_food_names(allergen_text)
     if re.search(r"di ung|allerg", plain) or (
         not keys and re.search(r"\b(co (the )?chua|chua|contains?|co .+ khong)\b", plain)
     ):
@@ -45,6 +52,9 @@ def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
             for key, aliases in ALLERGEN_ONTOLOGY.items()
             if any(re.search(rf"\b{re.escape(alias)}\b", allergen_text) for alias in aliases)
         }
+
+        if not specific and food_lookup(label_question).keys:
+            return "Nhãn chưa đủ thông tin để kết luận về dị ứng với loại rau bạn hỏi.", True
 
         def canonical(value: str) -> str:
             term = fold_vietnamese(value.removeprefix("en:")).strip()

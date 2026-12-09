@@ -10,7 +10,8 @@ from app.core.database import SessionLocal
 from app.core.models import RagAnswerAudit
 from app.main import app
 from app.products.label_extraction import extract_label
-from app.rag.benchmark import load_pilot_benchmark
+from app.rag.benchmark import EVALUATION_DIR, load_pilot_benchmark
+from app.rag.evaluation import load_evaluation_cases
 from app.rag.gate import evaluate_release_gate
 from app.rag.pipeline import active_release
 from app.rag.router import standalone_rag_session
@@ -74,11 +75,17 @@ async def check():
                 session, release.id, cases, dataset_name=f"pilot-{split}", dataset_hash=digest,
             )
             suites[split] = decision.as_dict()
+        cases, digest = load_evaluation_cases([EVALUATION_DIR / "vietnamese_food_names.jsonl"])
+        foods = await evaluate_release_gate(
+            session, release.id, cases, dataset_name="vietnamese-foods", dataset_hash=digest,
+        )
+        suites["foods"] = foods.as_dict()
+    foods_ok = bool(cases) and foods.metrics["cases_correct"] == len(cases)
     chat_ok = await check_public_chat()
     print(json.dumps({"public_chat_audited": chat_ok,
                       "ocr": {"passed": ocr_ok, "provider": document.provider, "suggestions": observed},
                       "suites": suites}, ensure_ascii=False, indent=2))
-    return chat_ok and ocr_ok and all(report["passed"] for report in suites.values())
+    return chat_ok and ocr_ok and foods_ok and all(report["passed"] for report in suites.values())
 
 
 if __name__ == "__main__":

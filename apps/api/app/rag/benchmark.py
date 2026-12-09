@@ -13,6 +13,7 @@ CORE_BENCHMARK_FILES = (
     "abstain_cases.jsonl",
     "rag_benchmark_v2.jsonl",
     "everyday_food_questions.jsonl",
+    "vietnamese_food_names.jsonl",
 )
 
 

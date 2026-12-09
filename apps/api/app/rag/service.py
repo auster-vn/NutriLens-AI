@@ -5,6 +5,7 @@ from datetime import UTC, date, datetime
 from pathlib import Path
 
 from app.products.scoring import DISCLAIMER
+from app.rag.food_lookup import asks_for_ingredient, food_lookup
 from app.rag.text import fold_vietnamese
 from app.rag.text import lexical_tokens as analyze_tokens
 from app.schemas.rag import ChatResponse, Citation
@@ -87,7 +88,7 @@ def is_unrelated_homonym(question: str) -> bool:
 def is_nutrition_question(question: str) -> bool:
     if is_unrelated_homonym(question):
         return False
-    return bool(set(analyze_tokens(question, expand_aliases=True)) & NUTRITION_TERMS)
+    return bool(food_lookup(question).keys or set(analyze_tokens(question, expand_aliases=True)) & NUTRITION_TERMS)
 
 
 def source_is_current(metadata: dict, *, on: date | None = None) -> bool:
@@ -201,6 +202,10 @@ def is_independent_definition(question: str) -> bool:
 
 def refers_to_label(question: str) -> bool:
     plain = fold_vietnamese(question)
+    if food_lookup(question).keys:
+        return asks_for_ingredient(question) or bool(re.search(
+            r"\b(nhan|barcode|ma vach|san pham|chai|goi|hop|hu|lon nay|tui nay)\b", plain
+        ))
     return bool(re.search(
         r"\b((san pham|mon|chai|goi|hop|banh|sua|nap|mau|phan|nhan|lo|lon|tui|hu) nay|"
         r"bao nhieu (duong|dam|chat xo|natri|muoi|gam|calo|kcal)|may gam|barcode)\b", plain
@@ -210,6 +215,8 @@ def refers_to_label(question: str) -> bool:
 def classify_route(question: str, barcode: str | None = None) -> str:
     lowered = fold_vietnamese(question)
     product_terms = {"san pham nay", "mon nay", "barcode", "allergen", "di ung", "nutri-score"}
+    if food_lookup(question).keys and not refers_to_label(question):
+        return "rag"
     if barcode:
         # A standalone definition still asks for general knowledge when the
         # chat was opened from a product page.
@@ -236,12 +243,14 @@ def _rank_passages(
     additional_documents: list[KnowledgeDocument] | None = None,
 ) -> list[RankedPassage]:
     query_tokens = set(analyze_tokens(question, remove_stop_words=True, expand_aliases=True))
+    lookup = food_lookup(question)
+    query_tokens.update(lookup.keys)
     nutrients = query_tokens & {"sugar", "sodium", "salt", "fiber", "protein", "allergen"}
     best_by_document: dict[str, RankedPassage] = {}
     documents_by_filename = {document.filename: document for document in load_documents()}
     documents_by_filename.update({document.filename: document for document in additional_documents or []})
     for doc in documents_by_filename.values():
-        if not source_is_current(doc.metadata):
+        if not source_is_current(doc.metadata) or not lookup.accepts(doc.metadata):
             continue
         domain_tokens = tokenize(" ".join(doc.metadata.get("domains", [])) + " " + doc.title)
         for paragraph in _paragraphs(doc.body):
