@@ -3,11 +3,17 @@ from datetime import datetime
 from pydantic import BaseModel, Field
 
 
+class CitationPassage(BaseModel):
+    chunk_id: str
+    snippet: str
+
+
 class Citation(BaseModel):
     source: str
     title: str
     source_url: str | None = None
     snippet: str
+    passages: list[CitationPassage] = Field(default_factory=list)
     chunk_id: str | None = None
     heading_path: list[str] = Field(default_factory=list)
     lexical_score: float | None = None

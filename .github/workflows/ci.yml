@@ -76,6 +76,21 @@ jobs:
         with:
           name: pilot-image-smoke
           path: image-smoke.json
+      - name: Build the Render production image
+        run: docker build -t nutrilens-production .
+      - name: Verify the production OCR model and Vietnamese RAG gates
+        run: |
+          set -o pipefail
+          docker run --rm --network host -e PYTHONPATH=/app/apps/api \
+            -e NUTRILENS_DATABASE_URL=postgresql://postgres:isolated-ci@localhost:5432/nutrilens_ci \
+            -e NUTRILENS_RAG_RETRIEVAL_BACKEND=pgvector \
+            -v "$PWD/.github/scripts/check_production_image.py:/check_production_image.py:ro" \
+            nutrilens-production python /check_production_image.py | tee production-acceptance.json
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('production-acceptance.json') != ''
+        with:
+          name: production-acceptance
+          path: production-acceptance.json
       - name: Check competing reviews and worker retries on PostgreSQL
         run: |
           docker run --rm --network host -e PYTHONPATH=/app/apps/api \

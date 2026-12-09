@@ -76,12 +76,15 @@ class HybridRetriever:
             "protein",
             "allergen",
             "saturated",
+            "fish", "coffee", "breakfast", "yogurt", "oats", "storage", "additives", "addedsugars",
             "seafood",
             "egg",
             "label",
         }
         if nutrients - {"label"}:
             nutrients.discard("label")
+        if "addedsugars" in nutrients:
+            nutrients.discard("sugar")
         strongest_lexical = max(lexical_scores, default=0.0)
         hits: list[RetrievalHit] = []
         for index, chunk in enumerate(self.chunks):

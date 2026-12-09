@@ -193,8 +193,8 @@ def split_explanation(question: str) -> tuple[str, str]:
 def refers_to_label(question: str) -> bool:
     plain = fold_vietnamese(question)
     return bool(re.search(
-        r"\b((san pham|mon|chai|goi|hop|banh|sua|nap|mau|phan) nay|bao nhieu (duong|dam|chat xo|natri|"
-        r"muoi|gam|calo|kcal)|may gam|barcode)\b", plain
+        r"\b((san pham|mon|chai|goi|hop|banh|sua|nap|mau|phan|nhan|lo|lon|tui|hu) nay|"
+        r"bao nhieu (duong|dam|chat xo|natri|muoi|gam|calo|kcal)|may gam|barcode)\b", plain
     ))
 
 
@@ -202,6 +202,15 @@ def classify_route(question: str, barcode: str | None = None) -> str:
     lowered = fold_vietnamese(question)
     product_terms = {"san pham nay", "mon nay", "barcode", "allergen", "di ung", "nutri-score"}
     if barcode:
+        # A standalone definition still asks for general knowledge when the
+        # chat was opened from a product page.
+        if (
+            re.fullmatch(r"[\w -]+ la gi[?!. ]*", lowered)
+            and not refers_to_label(question)
+            and not re.search(r"\b(nhan|san pham|khau phan|bao nhieu|so gam|100\s*(?:g|ml))\b", lowered)
+            and not split_explanation(question)[1]
+        ):
+            return "rag"
         return "mixed" if needs_explanation(question) else "product"
     has_product = refers_to_label(question) or any(term in lowered for term in product_terms)
     has_concept = needs_explanation(question)

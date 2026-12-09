@@ -1,10 +1,8 @@
 from math import sqrt
-from pathlib import Path
 
 import pytest
-import pytest_asyncio
 from app.analytics.marts import build_analytics_marts
-from app.core.models import Base, DataPipelineRun, RagChunk, RagRelease
+from app.core.models import DataPipelineRun, RagChunk, RagRelease
 from app.data.artifacts import MemoryArtifactStore, export_release_artifacts
 from app.data.orchestration import run_knowledge_release_pipeline
 from app.data.quality import build_data_quality_report
@@ -22,7 +20,7 @@ from app.rag.runtime import _select_answer_context, answer_with_retrieval
 from app.rag.text import tokenize
 from app.rag.vector_store import PgvectorCandidateStore, SqlAlchemyCandidateStore, create_candidate_store
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession
 
 
 async def test_evaluation_does_not_supply_missing_barcode(rag_session):
@@ -35,11 +33,12 @@ async def test_evaluation_does_not_supply_missing_barcode(rag_session):
 
 
 async def test_source_withdrawal_affects_active_release_and_keeps_valid_label(rag_session, monkeypatch):
+    from datetime import date
+
     from app.admin.router import withdraw_document
     from app.rag.pipeline import _activate_release
     from app.rag.service import load_documents, source_is_current
     from app.schemas.products import ProductOut
-    from datetime import date
 
     source = next(doc for doc in load_documents() if doc.filename == "fiber_and_whole_grains.md")
     assert not source_is_current({**source.metadata, "expires_at": "2026-12-01"}, on=date(2026, 12, 1))
@@ -52,20 +51,10 @@ async def test_source_withdrawal_affects_active_release_and_keeps_valid_label(ra
     after = await answer_with_retrieval(rag_session, "Chat xo la gi?")
     assert after.abstained and after.citations == []
     product = ProductOut(barcode="4006381333931", nutriments={"fiber_100g": 7})
-    mixed = await answer_with_retrieval(rag_session, "Chất xơ trên nhãn có ý nghĩa gì?", product.barcode, product=product)
+    mixed = await answer_with_retrieval(
+        rag_session, "Chất xơ trên nhãn có ý nghĩa gì?", product.barcode, product=product,
+    )
     assert "7 g/100 g" in mixed.answer and "Chưa có nguồn" in mixed.answer and not mixed.citations
-
-
-
-@pytest_asyncio.fixture
-async def rag_session(tmp_path: Path):
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'rag-platform.db'}")
-    session_factory = async_sessionmaker(engine, expire_on_commit=False)
-    async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
-    async with session_factory() as session:
-        yield session
-    await engine.dispose()
 
 
 def test_markdown_chunking_is_bounded_deterministic_and_preserves_heading_lineage():

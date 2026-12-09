@@ -8,8 +8,8 @@ import json
 import numpy as np
 from app.core.models import Base
 from app.rag.benchmark import load_core_benchmark, load_pilot_benchmark
-from app.rag.retrieval import HybridRetriever
-from app.rag.runtime import _embedding_provider, _ephemeral_chunks
+from app.rag.pipeline import collect_approved_sources
+from app.rag.runtime import snapshot_retriever
 from app.rag.service import split_explanation
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from training_session import ROOT, add_session_argument, file_hash, open_session
@@ -42,11 +42,11 @@ async def train(path=None):
         async with engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
         async with AsyncSession(engine) as session:
-            chunks = await _ephemeral_chunks(session)
+            retriever, _ = snapshot_retriever(await collect_approved_sources(session))
     finally:
         await engine.dispose()
-    provider = _embedding_provider()
-    retriever = HybridRetriever(chunks, provider)
+    provider = retriever.embedding_provider
+    chunks = retriever.chunks
     splits = [load_pilot_benchmark("dev"), load_core_benchmark()]
     corpus = [[c.source_filename, c.heading_path, c.content, c.embedding] for c in chunks]
     inputs = {

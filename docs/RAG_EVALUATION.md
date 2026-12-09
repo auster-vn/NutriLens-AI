@@ -45,6 +45,10 @@ Feature-hash v4 changes query features. Build and evaluate a new knowledge relea
 
 ## Vietnamese pilot suites
 
+CI builds the root Dockerfile used by Render and tests it against an isolated PostgreSQL database with pgvector. The `production-acceptance` artifact records development and reserved-suite results from that image, plus a neural OCR check on a printed nutrition table. The OCR check verifies that suggested values remain pending review.
+
+Before promotion, compare the candidate's gate results with the deployed revision. After promotion, check the public chat through Netlify with an accented or unaccented knowledge request, a request for a missing label, and a product request with a barcode. Record the displayed source, label version when applicable, and the server-reported retrieval time. The gate's isolated database latency and public serving latency are reported separately.
+
 The pilot bank has 120 authored Vietnamese requests forming 60 accented/unaccented pairs. The split keeps barcode fixtures, intent families and both members of every pair together. The ten small catalog records are synthetic label snapshots for offline evaluation. Each barcode resolves against the catalog and receives a deterministic product version. Store the dataset hash and release manifest hash from the result when comparing configurations.
 
 | Split | Label detail | Label and explanation | Knowledge | Insufficient evidence | Total requests |

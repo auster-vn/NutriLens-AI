@@ -1,4 +1,5 @@
 from collections import Counter
+from functools import lru_cache
 from hashlib import blake2b
 from math import log1p, sqrt
 from typing import Protocol
@@ -71,6 +72,7 @@ class SentenceTransformerEmbedding:
         return [list(map(float, vector)) for vector in vectors]
 
 
+@lru_cache(maxsize=2)
 def create_embedding_provider(
     *,
     provider: str,

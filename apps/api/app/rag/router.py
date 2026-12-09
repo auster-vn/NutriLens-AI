@@ -11,6 +11,7 @@ from app.core.security import validate_barcode
 from app.products.catalog import label_owner, resolve_product
 from app.products.service import product_to_schema
 from app.rag.runtime import answer_with_retrieval, retrieve
+from app.rag.service import classify_route
 from app.schemas.rag import ChatRequest, ChatResponse, Citation, RagSearchOut, RagSearchRequest
 
 router = APIRouter(tags=["rag"])
@@ -52,11 +53,12 @@ async def chat(
     product = None
     if request.barcode:
         barcode = validate_barcode(request.barcode)
-        try:
-            product = product_to_schema(await resolve_product(session, barcode, owner, request.version))
-        except HTTPException as exc:
-            if exc.status_code not in {404, 502}:
-                raise
+        if classify_route(request.question, barcode) != "rag":
+            try:
+                product = product_to_schema(await resolve_product(session, barcode, owner, request.version))
+            except HTTPException as exc:
+                if exc.status_code not in {404, 502}:
+                    raise
     answer = await answer_with_retrieval(session, request.question, request.barcode, product=product)
     session.add(
         RagAnswerAudit(

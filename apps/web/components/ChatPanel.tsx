@@ -165,9 +165,6 @@ export function ChatPanel() {
                           <span>[{index + 1}]</span>{" "}<span>{citation.title}</span>
                         </strong>
                         <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
-                          {citation.fused_score != null ? (
-                            <span className="badge">RRF {citation.fused_score.toFixed(4)}</span>
-                          ) : null}
                           {citation.source_url ? (
                             <a
                               className="badge"

@@ -1,9 +1,10 @@
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from hashlib import sha256
 from time import perf_counter
 
-from sqlalchemy import select, text
+from sqlalchemy import literal, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -14,7 +15,29 @@ from app.rag.embeddings import create_embedding_provider
 from app.rag.service import has_prompt_injection_risk, load_documents, source_is_current, validate_metadata
 
 
+async def current_knowledge(session: AsyncSession) -> tuple[str | None, str | None, list[SourceDocument]]:
+    # With no published release the same statement sees the document overrides,
+    # including withdrawals. A change on another worker is visible on the next query.
+    anchor = select(literal(1).label("singleton")).subquery()
+    rows = (await session.execute(
+        select(RagRelease.id, RagRelease.version, RagDocument)
+        .select_from(anchor)
+        .outerjoin(RagRelease, RagRelease.status == "published")
+        .outerjoin(RagDocument, RagRelease.id.is_(None))
+        .execution_options(populate_existing=True)
+    )).all()
+    release_id, version, _ = rows[0]
+    if release_id is not None:
+        return release_id, version, []
+    return None, None, _approved_sources([document for _, _, document in rows if document is not None])
+
+
 async def collect_approved_sources(session: AsyncSession) -> list[SourceDocument]:
+    documents = (await session.scalars(select(RagDocument))).all()
+    return _approved_sources(documents)
+
+
+def _approved_sources(documents: Sequence[RagDocument]) -> list[SourceDocument]:
     sources = {
         document.filename: SourceDocument(
             filename=document.filename,
@@ -24,8 +47,7 @@ async def collect_approved_sources(session: AsyncSession) -> list[SourceDocument
         )
         for document in load_documents()
     }
-    result = await session.execute(select(RagDocument))
-    for document in result.scalars().all():
+    for document in documents:
         if document.status in {"withdrawn", "retired"}:
             sources.pop(document.filename, None)
             continue

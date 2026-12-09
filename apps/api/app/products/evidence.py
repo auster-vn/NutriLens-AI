@@ -11,6 +11,7 @@ from app.schemas.products import ProductOut
 NUTRIENTS = {
     "carbohydrates": ("Carbohydrate", r"\b(carbs?|carbohydrates?|bot duong)\b"),
     "saturated-fat": ("Béo bão hòa", r"\b((?:chat )?beo bao hoa|bao hoa|saturated(?: fat)?)\b"),
+    "added-sugars": ("Đường bổ sung", r"\b(duong (?:bo sung|(?:duoc )?them(?: vao)?)|added sugars?)\b"),
     "sugars": ("Đường", r"\b(duong|sugars?)\b"),
     "proteins": ("Đạm", r"\b(proteins?|dam)\b"),
     "sodium": ("Natri", r"\b(sodium|natri)\b"),
