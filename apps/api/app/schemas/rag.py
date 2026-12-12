@@ -44,7 +44,37 @@ class ChatRequest(BaseModel):
     version: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
+class NutrientFact(BaseModel):
+    label: str
+    amount: str
+    basis: str | None = None
+    calculation: str | None = None
+
+
+class FoodReading(BaseModel):
+    name: str
+    citation: int | None = None
+    facts: list[NutrientFact] = Field(default_factory=list)
+
+
+class AllergenReading(BaseModel):
+    present: list[str]
+    possible: list[str]
+    unknown: list[str]
+
+
+class NutritionReading(BaseModel):
+    allergens: AllergenReading | None = None
+    introduction: str | None = None
+    basis: str | None = None
+    items: list[FoodReading] = Field(default_factory=list)
+    comparison: str | None = None
+    note: str | None = None
+
+
 class ChatResponse(BaseModel):
+    nutrition: NutritionReading | None = None
+    explanation: str | None = None
     product_evidence: dict | None = None
     route: str
     answer: str

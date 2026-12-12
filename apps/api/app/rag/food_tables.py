@@ -1,12 +1,14 @@
 """Versioned reference observations. Each row becomes one individually withdrawable source."""
 
 import csv
+import re
 from collections import defaultdict
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 from app.rag.contracts import SourceDocument
 from app.rag.text import question_key
+from app.schemas.rag import Citation, FoodReading, NutrientFact, NutritionReading
 
 BASE = "https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-"
 RICE = "https://www.ars.usda.gov/ARSUserFiles/80400535/Data/SR/SR28/reports/sr28fg20.pdf#page=325"
@@ -119,11 +121,53 @@ def _build():
 TABLES, NAMES = _build()
 BASES = {s.metadata["food_key"]: s.metadata["basis"] for s in TABLES}
 
+# The older 2007 vegetable records quote a fixed sentence, including a
+# cellulose measurement that must not be relabelled as total dietary fibre.
+_VEGETABLE = re.compile(
+    r"Với 100 g phần ăn được của (?P<name>[^,]+), Bảng thành phần thực phẩm Việt Nam năm 2007 ghi "
+    r"(?P<energy>[\d,]+ kcal), (?P<protein>[\d,]+ g) đạm, (?P<carbohydrate>[\d,]+ g) glucid, "
+    r"(?P<fiber>[\d,]+ g) xơ theo chỉ tiêu celluloza(?:, (?P<sugar>[\d,]+ g) đường tổng số)? "
+    r"và (?P<vitamin_c>[\d,]+ mg) vitamin C\."
+)
+_VEGETABLE_LABELS = {
+    "energy": "Năng lượng", "protein": "Đạm", "carbohydrate": "Glucid",
+    "fiber": "Xơ (celluloza)", "sugar": "Đường tổng số", "vitamin_c": "Vitamin C",
+}
 
-def table_answer(hits, citations, nutrients: frozenset[str], grams: Decimal | None) -> str | None:
+
+def vegetable_reading(hits, citations: list[Citation], nutrients: frozenset[str]) -> NutritionReading | None:
+    sources = {hit.chunk.source_filename: hit.chunk.metadata for hit in hits}
+    intro = []
+    reading = NutritionReading(basis="100 g phần ăn được")
+    for i, citation in enumerate(citations, 1):
+        meta = sources[citation.source]
+        if meta.get("food_view") == "identity":
+            intro.append(f"{' '.join(p.snippet for p in citation.passages)} [{i}]")
+            continue
+        match = _VEGETABLE.fullmatch(citation.snippet)
+        if meta.get("food_view") != "composition" or not match:
+            return None
+        item = FoodReading(name=match["name"].capitalize(), citation=i)
+        for key, label in _VEGETABLE_LABELS.items():
+            if match[key] and (not nutrients or key in nutrients):
+                item.facts.append(NutrientFact(label=label, amount=match[key]))
+        if not item.facts or (nutrients and len(item.facts) != len(nutrients)):
+            return None
+        reading.items.append(item)
+    reading.introduction = "\n\n".join(intro) or None
+    return reading if reading.items else None
+
+
+def table_answer(
+    hits, citations, nutrients: frozenset[str], grams: Decimal | None,
+) -> tuple[str, NutritionReading] | None:
     # Use only evidence in the active chunk. Never look up a newer value by its code.
     sources = {h.chunk.source_filename: h.chunk.metadata for h in hits}
     parts = []
+    reading = NutritionReading()
+    focus = nutrients or {"energy", "protein", "fat", "carbohydrate", "fiber", "sodium"}
+    weight = grams or Decimal(100)
+    weight_text = format(weight.normalize(), "f").replace(".", ",")
     for i, citation in enumerate(citations, 1):
         meta = sources[citation.source]
         name, values, basis = meta.get("food_name"), meta.get("values"), meta.get("basis")
@@ -132,21 +176,47 @@ def table_answer(hits, citations, nutrients: frozenset[str], grams: Decimal | No
         label = "phần mẫu" if basis == "portion" else "100 g phần ăn được"
         if f"{name} ({label}) có {quantities(values)}." != citation.snippet:
             return None
-        focus = nutrients or {"energy", "protein", "fat", "carbohydrate", "fiber", "sodium"}
-        if basis == "100g" and grams is not None and grams != 100:
-            amount = quantities(values, focus, grams)
-            parts.append(f"{name} ({display(grams)} g phần ăn được) ước tính có {amount} [{i}].")
-        else:
-            parts.append(f"{name} ({label}) có {quantities(values, focus)} [{i}].")
+        if basis == "portion" and grams is not None:
+            return None
+        portion = "Mỗi phần mẫu" if basis == "portion" else f"{weight_text} g phần ăn được"
+        if reading.basis and reading.basis != portion:
+            return None
+        reading.basis = portion
+        item = FoodReading(name=name, citation=i)
+        for key, unit in UNITS.items():
+            if key not in focus or key not in values:
+                continue
+            symbol, _, nutrient = unit.partition(" ")
+            raw = Decimal(values[key])
+            amount = f"{display(raw * weight / 100)} {symbol}"
+            calc = None
+            if weight != 100:
+                calc = f"{display(raw)} {symbol} × {weight_text} ÷ 100 ≈ {amount}"
+            item.facts.append(NutrientFact(
+                label=nutrient[:1].upper() + nutrient[1:] or "Năng lượng", amount=amount, calculation=calc,
+            ))
+        if not item.facts:
+            return None
+        reading.items.append(item)
+        amount = quantities(values, focus, weight)
+        qualifier = "ước tính " if weight != 100 else ""
+        parts.append(f"{name} ({portion.lower()}) {qualifier}có {amount} [{i}].")
     if len(citations) == 2 and len(nutrients) == 1:
         nutrient = next(iter(nutrients))
         left, right = [Decimal(sources[c.source]["values"][nutrient]) for c in citations]
-        delta = abs(left - right) * (grams or Decimal(100)) / 100
+        delta = abs(left - right) * weight / 100
         if delta >= Decimal("0.005"):
-            high, low = (1, 2) if left > right else (2, 1)
-            parts.append(f"Mẫu [{high}] nhiều hơn mẫu [{low}] khoảng {display(delta)} {UNITS[nutrient]}.")
+            high, low = reading.items if left > right else reversed(reading.items)
+            if high.name == low.name:
+                reading.comparison = f"Hai phần chênh nhau khoảng {display(delta)} {UNITS[nutrient]}."
+            else:
+                lower_name = low.name[:1].lower() + low.name[1:]
+                reading.comparison = f"{high.name} nhiều hơn {lower_name} khoảng {display(delta)} {UNITS[nutrient]}."
+            parts.append(reading.comparison)
     if basis == "portion":
-        parts.append("Đây là số liệu theo phần mẫu của Viện Dinh dưỡng. Khẩu phần và công thức thực tế có thể khác.")
-    elif grams is not None and grams != 100:
-        parts.append(f"Cách tính là nhân giá trị trên 100 g với {display(grams)} rồi chia 100.")
-    return " ".join(parts)
+        reading.note = "Lượng thực tế tùy công thức và kích thước phần ăn."
+    elif weight != 100:
+        reading.note = f"Ước tính từ số liệu trên 100 g, nhân với {weight_text} rồi chia cho 100."
+    if reading.note:
+        parts.append(reading.note)
+    return "\n\n".join(parts), reading

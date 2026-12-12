@@ -8,6 +8,7 @@ from app.rag.food_lookup import asks_for_ingredient, food_lookup, without_food_n
 from app.rag.service import is_unrelated_homonym, split_explanation
 from app.rag.text import fold_vietnamese
 from app.schemas.products import ProductOut
+from app.schemas.rag import AllergenReading, FoodReading, NutrientFact, NutritionReading
 
 NUTRIENTS = {
     "carbohydrates": ("Carbohydrate", r"\b(carbs?|carbohydrates?|bot duong)\b"),
@@ -23,7 +24,7 @@ NUTRIENTS = {
 }
 
 
-def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
+def product_answer(question: str, product: ProductOut, reading: NutritionReading | None = None) -> tuple[str, bool]:
     label_question, _ = split_explanation(question)
     plain = fold_vietnamese(label_question)
     if is_unrelated_homonym(question):
@@ -39,7 +40,7 @@ def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
     if not keys and asks_for_ingredient(label_question) and not re.search(r"di ung|allerg", plain):
         ingredients = (product.ingredients_text or "").strip()
         if not ingredients or not food_lookup(label_question).keys.issubset(food_lookup(ingredients).keys):
-            return "Nhãn chưa đủ thông tin để xác nhận loại rau trong thành phần.", True
+            return "Nhãn chưa đủ thông tin để xác nhận thành phần bạn hỏi.", True
         return "Thành phần ghi trên nhãn: " + ingredients, False
     # Preserve distinctions lost by accent folding (e.g. “của” is not crab).
     allergen_text = fold_vietnamese(re.sub(r"\b(của|cả|mẹ|trùng)\b", " ", label_question, flags=re.I))
@@ -54,7 +55,7 @@ def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
         }
 
         if not specific and food_lookup(label_question).keys:
-            return "Nhãn chưa đủ thông tin để kết luận về dị ứng với loại rau bạn hỏi.", True
+            return "Nhãn chưa đủ thông tin để xác nhận chất gây dị ứng bạn hỏi.", True
 
         def canonical(value: str) -> str:
             term = fold_vietnamese(value.removeprefix("en:")).strip()
@@ -68,6 +69,8 @@ def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
         if possible:
             statements.append("Nhãn ghi có thể chứa: " + ", ".join(possible) + ".")
         missing = specific.difference(present, possible)
+        if reading is not None and (present or possible or missing):
+            reading.allergens = AllergenReading(present=present, possible=possible, unknown=sorted(missing))
         if missing or not statements:
             subject = ", ".join(sorted(missing)) or "chất gây dị ứng"
             statements.append(f"Nhãn chưa đủ thông tin để xác nhận {subject}.")
@@ -78,9 +81,17 @@ def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
     if generic and not re.search(r"nhan|dinh duong|thanh phan|phu hop|san pham|nutrition|di ung|allerg", plain):
         return "Chưa có bằng chứng trên nhãn để trả lời câu hỏi này.", True
     if generic:
-        keys = ["sugars", "sodium", "proteins", "energy-kcal"]
+        keys = ["energy-kcal", "proteins", "carbohydrates", "sugars", "added-sugars",
+                "fat", "saturated-fat", "fiber", "sodium", "salt"]
     observations = []
     missing = []
+    item = FoodReading(name=product.name or product.barcode)
+    notes = []
+
+    def record(label: str, amount: str, basis: str) -> None:
+        observations.append(f"{label} {amount}{basis}")
+        item.facts.append(NutrientFact(label=label, amount=amount.replace(".", ","), basis=basis.lstrip("/ ")))
+
     for key in keys:
         label = NUTRIENTS[key][0]
         found = False
@@ -99,15 +110,15 @@ def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
             ):
                 amount, unit = field.get("serving_size"), field.get("serving_unit")
                 size = f" {amount:g} {unit}" if isinstance(amount, (float, int)) and amount > 0 and unit else ""
-                observations.append(f"{label} {field['raw_value']} mỗi khẩu phần{size}")
+                record(label, str(field["raw_value"]), f" mỗi khẩu phần{size}")
                 if not size:
-                    observations.append("Nhãn thiếu kích thước khẩu phần để quy đổi về 100 g hoặc 100 ml")
+                    notes.append("Nhãn thiếu kích thước khẩu phần để quy đổi về 100 g hoặc 100 ml")
                 found = True
                 break
             if serving:
                 continue
             if field.get("qualifier") and field.get("basis") == suffix and raw_has_unit:
-                observations.append(f"{label} {field['raw_value']}/{denominator}")
+                record(label, str(field["raw_value"]), f"/{denominator}")
                 found = True
                 break
             try:
@@ -116,17 +127,22 @@ def product_answer(question: str, product: ProductOut) -> tuple[str, bool]:
                 continue
             if math.isfinite(value) and value >= 0:
                 unit = "kcal" if key == "energy-kcal" else "g"
-                observations.append(f"{label} {value:g} {unit}/{denominator}")
+                record(label, f"{value:g} {unit}", f"/{denominator}")
                 found = True
                 break
         if not found and not generic:
             missing.append(label.lower())
     if missing:
-        observations.append(
+        notes.append(
             "Thiếu dữ liệu "
             + ", ".join(missing)
             + (" theo khẩu phần" if serving else (" trên " + requested_basis[0] if requested_basis else ""))
         )
+    notes = list(dict.fromkeys(notes))
+    if reading is not None and item.facts:
+        reading.items.append(item)
+        reading.note = ". ".join(notes) + "." if notes else None
+    observations.extend(notes)
     name = f"{product.name} ({product.barcode})" if product.name else product.barcode
     return (
         f"{name}. " + ". ".join(observations) + "." if observations else f"{name} chưa có số liệu dinh dưỡng phù hợp."

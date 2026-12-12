@@ -14,10 +14,12 @@ test("mobile shell supports primary navigation without horizontal overflow", asy
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(1);
 
-  await page.getByRole("button", { name: "Thêm" }).click();
-  await expect(page.getByRole("dialog", { name: "Điều hướng bổ sung" })).toBeVisible();
   await page.getByRole("link", { name: "So sánh" }).click();
   await expect(page).toHaveURL(/\/compare$/);
+  await page.getByRole("button", { name: "Thêm" }).click();
+  await expect(page.getByRole("dialog", { name: "Điều hướng bổ sung" })).toBeVisible();
+  await page.getByRole("link", { name: "Bữa ăn" }).click();
+  await expect(page).toHaveURL(/\/meal-planner$/);
   await expect(page.getByRole("dialog", { name: "Điều hướng bổ sung" })).toBeHidden();
 });
 

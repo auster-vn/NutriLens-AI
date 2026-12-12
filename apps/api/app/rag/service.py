@@ -258,12 +258,15 @@ def _rank_passages(
         if not source_is_current(doc.metadata) or not lookup.accepts(doc.metadata):
             continue
         domain_tokens = tokenize(" ".join(doc.metadata.get("domains", [])) + " " + doc.title)
+        title_tokens = set(analyze_tokens(doc.title, expand_aliases=True))
+        # A question about a nutrient on a label needs a label explanation,
+        # ahead of an article that merely mentions the nutrient in one food.
+        subject = query_tokens & title_tokens & (nutrients | {"label"})
         for paragraph in _paragraphs(doc.body):
             paragraph_tokens = set(analyze_tokens(paragraph, remove_stop_words=True))
             overlap = len(query_tokens & paragraph_tokens)
             domain_overlap = len(query_tokens & domain_tokens)
-            title_nutrients = nutrients & tokenize(doc.title)
-            score = overlap * 3 + domain_overlap + 10 * len(nutrients & domain_tokens) + 4 * len(title_nutrients)
+            score = overlap * 3 + domain_overlap + 10 * len(nutrients & domain_tokens) + 8 * len(subject)
             if score:
                 passage = RankedPassage(score=score, document=doc, paragraph=paragraph)
                 current = best_by_document.get(doc.filename)

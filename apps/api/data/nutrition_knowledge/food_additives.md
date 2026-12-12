@@ -1,9 +1,9 @@
 ```json
-{"review_owner": "label-reviewer", "authority":"EFSA / editorial synthesis","source_url":"https://www.efsa.europa.eu/en/topics/topic/food-additives","jurisdiction":"global","risk_level":"health","effective_from":"2026-01-01","expires_at":"2027-01-01","reviewed_at":"2026-07-10","evidence_level":"primary","domains":["nutrition","additives","ingredients"],"status":"approved"}
+{"review_owner":"label-reviewer","authority":"EFSA","source_url":"https://www.efsa.europa.eu/en/topics/topic/food-additives","jurisdiction":"EU","risk_level":"health","effective_from":"2026-12-12","expires_at":"2027-03-12","reviewed_at":"2026-12-12","evidence_level":"primary","domains":["nutrition","additives","ingredients"],"status":"approved"}
 ```
 
-# Food Additives
+# Phụ gia thực phẩm trên nhãn
 
-Phụ gia thực phẩm có nhiều mục đích như bảo quản, tạo màu, tạo cấu trúc hoặc điều chỉnh độ acid. Sự có mặt của phụ gia không tự động nghĩa là nguy hiểm, nhưng danh sách phụ gia dài là lý do để đọc kỹ thành phần.
+Phụ gia có thể giúp bảo quản thực phẩm, tạo màu hoặc giữ cấu trúc của món ăn. Ví dụ, chất tạo màu có thể khôi phục màu bị mất trong quá trình chế biến.
 
-NutriLens nên liệt kê phụ gia và tránh suy diễn rủi ro vượt quá nguồn dữ liệu.
+Trên nhãn ở Liên minh châu Âu, danh sách thành phần ghi chức năng của phụ gia kèm tên chất hoặc mã E. Hãy đọc cả hai để biết chất nào được dùng và dùng để làm gì.

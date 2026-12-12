@@ -1,8 +1,8 @@
 from app.schemas.products import ProductScoreOut, UserProfileInput
 
 DISCLAIMER = (
-    "NutriLens AI provides general nutrition information and product-label assistance. "
-    "It does not diagnose, treat, or replace advice from a qualified medical professional."
+    "NutriLens hỗ trợ đọc nhãn và cung cấp thông tin dinh dưỡng chung. "
+    "Nếu cần điều chỉnh chế độ ăn để điều trị bệnh, hãy trao đổi với bác sĩ hoặc chuyên gia dinh dưỡng."
 )
 
 
@@ -61,7 +61,7 @@ def score_product(
         missing.append("sugars_100g")
     elif sugar >= 22.5:
         score -= 18
-        warnings.append("Đường cao trên mỗi 100g/ml.")
+        warnings.append("Đường ở mức cao trên 100 g sản phẩm.")
     elif sugar >= 10:
         score -= 8
         warnings.append("Đường hơi cao, nên cân nhắc nếu đang hạn chế đường.")
@@ -73,9 +73,9 @@ def score_product(
         missing.append("sodium_100g")
     elif sodium_value >= 0.6:
         score -= 14
-        warnings.append("Sodium cao, không lý tưởng cho mục tiêu ít muối.")
+        warnings.append("Lượng natri cao. Hãy cân nhắc nếu bạn đang hạn chế muối.")
     elif sodium_value <= 0.12:
-        good_points.append("Sodium ở mức thấp.")
+        good_points.append("Lượng natri thấp.")
 
     if saturated_fat is None:
         missing.append("saturated-fat_100g")
@@ -136,7 +136,7 @@ def score_product(
         warnings.append("Không phù hợp nếu cần hạn chế đường nghiêm ngặt.")
     if user_profile.goal == "low_sodium" and sodium_value is not None and sodium_value >= 0.12:
         score -= 6
-        warnings.append("Chưa tối ưu cho mục tiêu ít sodium.")
+        warnings.append("Hãy so sánh thêm với sản phẩm có ít natri hơn.")
 
     diet_goal = (user_profile.diet or user_profile.goal or "").lower().replace("-", "_")
     combined_allergens = product_allergens | _normalized_tokens(additives)

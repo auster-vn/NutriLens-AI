@@ -1,330 +1,209 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, Barcode, Sprout, User, ArrowUpRight, BookOpen, MessageCircle } from "lucide-react";
+import { ArrowUp, Barcode, X } from "lucide-react";
 import { apiFetch, toUserMessage } from "@/lib/api";
+import { Answer, type ChatResult } from "./Answer";
 
-type ChatResult = {
-  product_evidence?: { barcode: string; version: string | null; source: string; stale: boolean };
-  route: string;
-  answer: string;
-  citations: Array<{
-    source: string;
-    title: string;
-    source_url?: string | null;
-    snippet: string;
-    chunk_id?: string | null;
-    fused_score?: number | null;
-  }>;
-  abstained: boolean;
-  partial?: boolean;
-  disclaimer: string;
-  retrieval_strategy: string;
-  release_version?: string | null;
-  retrieval_ms?: number | null;
-};
-
-type Message = {
-  role: "user" | "assistant";
-  evidence?: ChatResult["product_evidence"];
-  content: string;
-  route?: string;
-  abstained?: boolean;
-  partial?: boolean;
-  citations?: ChatResult["citations"];
-  retrievalStrategy?: string;
-  releaseVersion?: string | null;
-  retrievalMs?: number | null;
-};
-
-const suggestions = ["100 g diếp cá có bao nhiêu calo?", "Chất xơ là gì?", "Hộp này có bao nhiêu đường?"];
+const topics = new Map([
+  ["diep-ca", "Rau diếp cá"],
+  ["pho-bo", "Một tô phở bò bao nhiêu calo?"],
+  ["uc-ga", "150 g ức gà bao nhiêu đạm?"],
+  ["chat-xo", "Chất xơ trên nhãn dinh dưỡng có ý nghĩa gì?"],
+]);
+const labelQuestions = [
+  "Sản phẩm này có bao nhiêu đường?",
+  "Nhãn này ghi những chất dinh dưỡng nào?",
+  "Sản phẩm này có chất gây dị ứng nào?",
+];
+type Turn = { asked: string; result: ChatResult };
 
 export function ChatPanel() {
   const [question, setQuestion] = useState("");
   const [barcode, setBarcode] = useState("");
   const [version, setVersion] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [pending, setPending] = useState("");
+  const [error, setError] = useState("");
   const [showBarcode, setShowBarcode] = useState(false);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
-
   const initialized = useRef(false);
   const busy = useRef(false);
   const latest = useRef<HTMLElement>(null);
-
-  const send = useCallback(async (asked: string, code: string, labelVersion: string | null) => {
-    setError(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const codeInput = useRef<HTMLInputElement>(null);
+  const code = barcode.trim();
+  const started = !!(pending || turns.length);
+  const send = useCallback(async (asked: string, barcode: string, version: string | null) => {
     if (!asked || busy.current) return;
+    if (barcode && !/^\d{8,14}$/.test(barcode)) {
+      setError("Kiểm tra lại mã vạch trên bao bì. Chỉ nhập dãy số.");
+      codeInput.current?.focus();
+      return;
+    }
     busy.current = true;
-    setLoading(true);
-    setMessages((cur) => [...cur, { role: "user", content: asked }]);
+    setError("");
+    setQuestion("");
+    setPending(asked);
     try {
       const result = await apiFetch<ChatResult>("/api/chat/stream", {
         method: "POST",
-        body: JSON.stringify({ question: asked, barcode: code || null, version: labelVersion }),
+        body: JSON.stringify({ question: asked, barcode: barcode || null, version }),
       });
-      setMessages((cur) => [
-        ...cur,
-        {
-          role: "assistant",
-          content: result.answer,
-          route: result.route,
-          abstained: result.abstained,
-          partial: result.partial,
-          evidence: result.product_evidence,
-          citations: result.citations,
-          retrievalStrategy: result.retrieval_strategy,
-          releaseVersion: result.release_version,
-          retrievalMs: result.retrieval_ms,
-        },
-      ]);
-      setQuestion("");
+      setTurns((prev) => [...prev, { asked, result }]);
     } catch (err) {
-      setMessages((cur) => cur.slice(0, -1));
       setQuestion(asked);
-      setError(toUserMessage(err, "Không thể gửi câu hỏi. Vui lòng thử lại."));
+      setError(toUserMessage(err, "Chưa gửi được câu hỏi. Bạn thử gửi lại nhé."));
     } finally {
       busy.current = false;
-      setLoading(false);
+      setPending("");
     }
   }, []);
-
-  function ask() {
-    return send(question.trim(), barcode.trim(), version);
-  }
-
   useEffect(() => {
     if (initialized.current) return;
     initialized.current = true;
     const params = new URLSearchParams(window.location.search);
     const linked = params.get("barcode");
+    const food = topics.get(params.get("food") || "");
     if (linked) {
       // eslint-disable-next-line react-hooks/set-state-in-effect
       setBarcode(linked);
       setVersion(params.get("version"));
       setShowBarcode(true);
-      setQuestion("Sản phẩm này có phù hợp với mục tiêu của tôi không?");
-    } else if (params.get("food") === "diep-ca") {
-      void send("Rau diếp cá", "", null);
-    }
+    } else if (food) void send(food, "", null);
   }, [send]);
-
   useEffect(() => {
-    const element = latest.current;
-    if (element && element.getBoundingClientRect().top > window.innerHeight / 2) {
-      element.scrollIntoView({ block: "start" });
-    }
-  }, [messages.length]);
-
-  function handleKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
-      e.preventDefault();
-      void ask();
-    }
+    const block = latest.current;
+    if (block && (turns.length > 1 || block.getBoundingClientRect().top < 68))
+      block.scrollIntoView({ block: "start" });
+  }, [turns.length]);
+  function toggleCode() {
+    setError("");
+    setShowBarcode(!showBarcode);
+    if (showBarcode) {
+      setBarcode("");
+      setVersion(null);
+      input.current?.focus();
+    } else requestAnimationFrame(() => codeInput.current?.focus());
   }
-
+  function ask() {
+    void send(question.trim(), code, version);
+  }
   return (
-    <div className={messages.length ? "page chat-page has-messages" : "page chat-page"}>
+    <div className={started ? "page chat-page has-messages" : "page chat-page"}>
       <header className="chat-heading">
-        <h1>Hỏi về dinh dưỡng</h1>
-        <p className="muted">Tra một thực phẩm, hoặc thêm mã vạch để hỏi về nhãn sản phẩm.</p>
+        <h1>{started ? "Tra cứu dinh dưỡng" : code ? "Hỏi về nhãn sản phẩm" : "Hỏi về dinh dưỡng"}</h1>
+        {!started && (
+          <p>
+            {code
+              ? "Bạn có thể hỏi về từng chất hoặc xem tất cả số liệu trên nhãn."
+              : "Nhập tên món và lượng bạn ăn. Với thực phẩm đóng gói, hãy thêm mã vạch để tra đúng nhãn."}
+          </p>
+        )}
       </header>
-
-      <section className="chat-thread" role="log" aria-label="Cuộc trò chuyện" aria-live="polite">
-        {messages.map((message, index) => (
-          <article
-            ref={index === messages.length - 1 ? latest : undefined}
-            className={`message ${message.role}`}
-            key={`${message.role}-${index}`}
-          >
-            {/* Role header */}
-            <div className="toolbar" style={{ marginBottom: 10, gap: 8 }}>
-              <div className="message-icon">
-                {message.role === "user" ? <User size={15} /> : <Sprout size={16} />}
-              </div>
-
-              <span className="message-role-badge">{message.role === "user" ? "Bạn" : "NutriLens AI"}</span>
-
-              {message.partial ? (
-                <span className="answer-status">Đã trả lời một phần</span>
-              ) : message.abstained ? (
-                <span className="answer-status">Cần thêm thông tin</span>
-              ) : null}
-            </div>
-            <p className="answer-text">
-              {message.content.split(/(\[\d+\])/g).map((part, i) => {
-                const n = Number(/^\[(\d+)\]$/.exec(part)?.[1]);
-                return message.citations?.[n - 1] ? (
-                  <a key={i} href={`#source-${index}-${n}`} aria-label={`Xem nguồn ${n}`}>
-                    {part}
-                  </a>
-                ) : (
-                  part
-                );
-              })}
-            </p>
-            {message.evidence && (
-              <p className="muted">
-                Nhãn {message.evidence.barcode}
-                {message.evidence.version && ` · phiên bản ${message.evidence.version.slice(0, 8)}`}
-                {message.evidence.stale && " · bản lưu cũ"}
-              </p>
-            )}
-            {message.citations?.length ? (
-              <section className="answer-sources">
-                <h3>
-                  <BookOpen size={16} aria-hidden />
-                  Nguồn trích dẫn
-                </h3>
-                <ol>
-                  {message.citations.map((source, n) => (
-                    <li id={`source-${index}-${n + 1}`} key={source.source} tabIndex={-1}>
-                      {source.source_url ? (
-                        <a href={source.source_url} target="_blank" rel="noopener noreferrer">
-                          <span>{source.title}</span>
-                          <ArrowUpRight size={15} aria-hidden />
-                        </a>
-                      ) : (
-                        <strong>{source.title}</strong>
-                      )}
-                      {source.snippet && (
-                        <details>
-                          <summary>Đọc đoạn trích</summary>
-                          <blockquote>{source.snippet}</blockquote>
-                        </details>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            ) : null}
-            {message.retrievalMs != null && (
-              <details className="trace">
-                <summary>Thông tin truy xuất</summary>
-                <p>Thời gian tìm nguồn {message.retrievalMs} ms</p>
-                <p>Phương thức {message.retrievalStrategy}</p>
-                {message.releaseVersion && <p>Phiên bản {message.releaseVersion}</p>}
-              </details>
-            )}
+      <section className="chat-thread" role="log" aria-label="Câu hỏi và kết quả" aria-live="polite">
+        {turns.map((turn, i) => (
+          <article key={i} ref={i === turns.length - 1 ? latest : undefined} className="assistant">
+            <h2>{turn.asked}</h2>
+            <Answer result={turn.result} id={`source-${i}`} />
           </article>
         ))}
-
-        {loading ? (
-          <div className="card" style={{ padding: "20px", display: "flex", alignItems: "center", gap: 12 }}>
-            <div
-              style={{
-                width: 30,
-                height: 30,
-                borderRadius: "50%",
-                background: "var(--accent-soft)",
-                display: "grid",
-                placeItems: "center",
-                color: "var(--accent)",
-              }}
-            >
-              <Sprout size={15} />
-            </div>
-            <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-              Đang tìm nguồn cho câu trả lời…
-            </p>
+        {pending && (
+          <div role="status">
+            <h2>{pending}</h2>
+            <p>Đang tra cứu…</p>
           </div>
-        ) : null}
+        )}
       </section>
-      <form
-        className="chat-composer"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void ask();
-        }}
-      >
-        <label className="sr-only" htmlFor="nutrition-question">
-          Câu hỏi của bạn
-        </label>
-        <textarea
-          id="nutrition-question"
-          ref={inputRef}
-          value={question}
-          disabled={loading}
-          onChange={(event) => setQuestion(event.target.value)}
-          onKeyDown={handleKey}
-          placeholder="Bạn muốn hỏi gì về dinh dưỡng?"
-        />
-        {showBarcode && (
-          <label className="field barcode-field" id="barcode-context">
-            <span>Mã vạch sản phẩm (tuỳ chọn)</span>
-            <input
-              disabled={loading}
-              value={barcode}
-              onChange={(event) => {
-                setBarcode(event.target.value);
-                setVersion(null);
-              }}
-              placeholder="Ví dụ: 737628064502"
-            />
-          </label>
-        )}
-        {barcode && showBarcode && (
-          <button
-            className="clear-code"
-            type="button"
-            disabled={loading}
-            onClick={() => {
-              setBarcode("");
-              setVersion(null);
-              setShowBarcode(false);
-              inputRef.current?.focus();
+      <div className="ask-area">
+        <form
+          className="chat-composer"
+          onSubmit={(e) => {
+            e.preventDefault();
+            ask();
+          }}
+        >
+          {showBarcode && (
+            <div className="attached-code">
+              <Barcode size={20} aria-hidden />
+              <label>
+                Mã vạch{version && <small>Bản {version.slice(0, 8)}</small>}
+                <input
+                  aria-label="Mã vạch"
+                  inputMode="numeric"
+                  ref={codeInput}
+                  value={barcode}
+                  disabled={!!pending}
+                  placeholder="Nhập số trên bao bì"
+                  autoComplete="off"
+                  onChange={(e) => {
+                    setBarcode(e.target.value);
+                    setVersion(null);
+                    setError("");
+                  }}
+                />
+              </label>
+              <button type="button" aria-label="Bỏ mã vạch" disabled={!!pending} onClick={toggleCode}>
+                <X size={18} aria-hidden />
+              </button>
+            </div>
+          )}
+          <textarea
+            ref={input}
+            id="nutrition-question"
+            aria-label="Câu hỏi của bạn"
+            rows={2}
+            value={question}
+            onChange={(e) => setQuestion(e.target.value)}
+            disabled={!!pending}
+            placeholder={
+              code
+                ? "Sản phẩm này có bao nhiêu đường?"
+                : started
+                  ? "Nhập câu hỏi mới kèm tên món…"
+                  : "Bạn muốn biết gì về món ăn?"
+            }
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+                e.preventDefault();
+                ask();
+              }
             }}
-          >
-            Bỏ mã vạch
-          </button>
-        )}
-        <div className="composer-actions">
-          <button
-            type="button"
-            className="context-toggle"
-            aria-expanded={showBarcode}
-            aria-controls={showBarcode ? "barcode-context" : undefined}
-            disabled={loading}
-            onClick={() => setShowBarcode(!showBarcode)}
-          >
-            <Barcode size={17} />
-            {barcode ? `Mã vạch · ${barcode}` : "Mã vạch sản phẩm"}
-          </button>
-          <button
-            className="button send-button"
-            type="submit"
-            disabled={loading || !question.trim()}
-            aria-label="Gửi câu hỏi"
-            title="Gửi câu hỏi (Ctrl/⌘ + Enter)"
-          >
-            <ArrowUp size={20} />
-          </button>
-        </div>
+          />
+          <div className="composer-actions">
+            {showBarcode ? (
+              <Link href="/scan">Quét mã khác</Link>
+            ) : (
+              <button type="button" className="context-toggle" onClick={toggleCode} disabled={!!pending}>
+                <Barcode size={19} aria-hidden />
+                Thêm mã vạch
+              </button>
+            )}
+            <button
+              type="submit"
+              className="button send-button"
+              disabled={!!pending || !question.trim()}
+              aria-label="Gửi câu hỏi"
+            >
+              <ArrowUp size={22} aria-hidden />
+            </button>
+          </div>
+        </form>
         {error && (
-          <p role="alert" className="error">
+          <p className="error" role="alert">
             {error}
           </p>
         )}
-      </form>
-      {messages.length === 0 && (
-        <div className="chat-suggestions" aria-label="Câu hỏi gợi ý">
-          {suggestions.map((suggestion) => (
-            <button
-              key={suggestion}
-              type="button"
-              onClick={() => {
-                setQuestion(suggestion);
-                inputRef.current?.focus();
-              }}
-            >
-              <MessageCircle size={15} />
-              {suggestion}
-            </button>
-          ))}
-        </div>
-      )}
+        {!started && !question && (
+          <div className="chat-suggestions">
+            {(code ? labelQuestions : Array.from(topics.values()).slice(1)).map((q) => (
+              <button key={q} onClick={() => void send(q, code, version)}>
+                {q}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

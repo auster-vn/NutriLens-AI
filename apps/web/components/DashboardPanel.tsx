@@ -27,7 +27,7 @@ const colors: Record<string, string> = {
 };
 
 const riskLabels: Record<string, string> = {
-  low: "An toàn", medium: "Trung bình", high: "Rủi ro"
+  low: "Thấp", medium: "Trung bình", high: "Cao"
 };
 
 function ScoreClass(score: number | null | undefined) {
@@ -67,12 +67,15 @@ export function DashboardPanel() {
         <div>
           <p className="eyebrow">Thông tin dinh dưỡng cá nhân</p>
           <h1>Chào lại, {user.display_name}</h1>
-          <p className="muted">Tổng quan về quyết định sản phẩm và tủ đồ của bạn.</p>
         </div>
+        <div className="entry-actions">
         <Link className="button" href="/scan">
           <ScanLine size={16} />
           Quét sản phẩm
         </Link>
+        <Link className="button secondary" href="/chat">Hỏi về dinh dưỡng</Link>
+        <Link className="button secondary" href="/compare">So sánh</Link>
+        </div>
       </div>
 
       {/* Metrics */}

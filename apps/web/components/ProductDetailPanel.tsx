@@ -1,14 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { Heart, PackagePlus, MessageSquare, GitCompare, CheckCircle } from "lucide-react";
-import {
-  apiFetch,
-  toUserMessage,
-  type ProductWithScore,
-} from "@/lib/api";
-import { ProductSummary } from "./ProductSummary";
+
+import { Heart, PackagePlus, CheckCircle } from "lucide-react";
+import { apiFetch, toUserMessage, type ProductWithScore } from "@/lib/api";
+import { LabelActions, ProductSummary } from "./ProductSummary";
 
 export function ProductDetailPanel({ barcode, version }: { barcode: string; version?: string }) {
   const [data, setData] = useState<ProductWithScore | null>(null);
@@ -55,14 +51,18 @@ export function ProductDetailPanel({ barcode, version }: { barcode: string; vers
     let active = true;
     async function load() {
       try {
-        const summary = await apiFetch<ProductWithScore>(`/api/products/${barcode}/summary${version ? "?version=" + encodeURIComponent(version) : ""}`);
+        const summary = await apiFetch<ProductWithScore>(
+          `/api/products/${barcode}/summary${version ? "?version=" + encodeURIComponent(version) : ""}`,
+        );
         if (active) setData(summary);
       } catch (err) {
         if (active) setError(toUserMessage(err, "Không thể tra cứu sản phẩm."));
       }
     }
     void load();
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [barcode, version]);
 
   return (
@@ -73,7 +73,9 @@ export function ProductDetailPanel({ barcode, version }: { barcode: string; vers
           <p className="eyebrow">Chi tiết sản phẩm</p>
           <h1>{data?.product.name ?? `Mã vạch ${barcode}`}</h1>
           {data?.product.brand ? (
-            <p className="muted">{data.product.brand} · {barcode}</p>
+            <p className="muted">
+              {data.product.brand} · {barcode}
+            </p>
           ) : (
             <p className="muted">{barcode}</p>
           )}
@@ -87,9 +89,16 @@ export function ProductDetailPanel({ barcode, version }: { barcode: string; vers
       {flash ? (
         <div
           style={{
-            display: "flex", alignItems: "center", gap: 8, padding: "10px 16px",
-            background: "var(--good-bg)", border: "1px solid var(--line-solid)",
-            borderRadius: "var(--r)", color: "var(--good)", fontSize: 13.5, fontWeight: 600,
+            display: "flex",
+            alignItems: "center",
+            gap: 8,
+            padding: "10px 16px",
+            background: "var(--good-bg)",
+            border: "1px solid var(--line-solid)",
+            borderRadius: "var(--r)",
+            color: "var(--good)",
+            fontSize: 13.5,
+            fontWeight: 600,
           }}
         >
           <CheckCircle size={16} />
@@ -98,8 +107,9 @@ export function ProductDetailPanel({ barcode, version }: { barcode: string; vers
       ) : null}
 
       {/* Action toolbar */}
-      <section className="card toolbar" style={{ gap: 10 }}>
-        <button className="button" onClick={addToPantry} disabled={!data}>
+      <section className="entry-actions">
+        {data && <LabelActions product={data.product} />}
+        <button className="button secondary" onClick={addToPantry} disabled={!data}>
           <PackagePlus size={15} />
           Thêm vào tủ đồ
         </button>
@@ -107,19 +117,11 @@ export function ProductDetailPanel({ barcode, version }: { barcode: string; vers
           <Heart size={15} />
           Lưu yêu thích
         </button>
-        <Link className="button secondary" href={`/compare?barcode=${barcode}${data?.product.version_id ? "&version=" + data.product.version_id : ""}`}>
-          <GitCompare size={15} />
-          So sánh
-        </Link>
-        <Link className="button secondary" href={`/chat?barcode=${barcode}${data?.product.version_id ? "&version=" + data.product.version_id : ""}`}>
-          <MessageSquare size={15} />
-          Hỏi AI
-        </Link>
       </section>
 
       {/* Product data */}
       {data ? (
-        <ProductSummary data={data} />
+        <ProductSummary data={data} showName={false} />
       ) : !error ? (
         <section className="card">
           <div className="loading-state" style={{ minHeight: 120 }}>

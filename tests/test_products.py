@@ -33,3 +33,14 @@ def test_normalize_open_food_facts_keeps_only_raw_summary():
     assert "raw_payload" not in product
     assert product["raw_summary"] == {"status": 1, "last_modified_t": 123, "rev": None}
     assert product["completeness_score"] > 0
+
+
+def test_compare_uses_selected_nutrient_and_only_matching_bases():
+    from app.products.router import _compare_dimensions, _comparison_summary
+
+    a = {"sugars_100ml": 3, "proteins_100ml": 0.2, "sodium_100g": 0.1}
+    b = {"sugars_100ml": 6.5, "proteins_100ml": 0, "sodium_100ml": 0.2}
+    rows = _compare_dimensions(a, b)
+    assert "A ít hơn B 3,5 g đường" in _comparison_summary(rows, "low_sugar", "A", "B")
+    assert "A nhiều hơn B 0,2 g đạm" in _comparison_summary(rows, "high_protein", "A", "B")
+    assert "Chưa đủ số liệu natri" in _comparison_summary(rows, "low_sodium", "A", "B")

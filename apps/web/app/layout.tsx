@@ -3,10 +3,11 @@ import { AppShell } from "@/components/AppShell";
 import { AuthProvider } from "@/components/AuthProvider";
 import { themeKey } from "@/lib/theme";
 import "./globals.css";
+import "./reading.css";
 
 export const metadata: Metadata = {
-  title: "NutriLens AI – Thông tin dinh dưỡng thông minh",
-  description: "Quét mã vạch thực phẩm, phân tích dinh dưỡng và hỏi trợ lý AI về sức khoẻ",
+  title: "NutriLens AI – Tra cứu món ăn và đọc nhãn",
+  description: "Tra cứu món ăn theo khẩu phần, đọc nhãn và so sánh hai sản phẩm.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,

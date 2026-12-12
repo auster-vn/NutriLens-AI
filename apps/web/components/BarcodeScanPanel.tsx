@@ -3,10 +3,10 @@
 import { useEffect, useRef, useState } from "react";
 
 import { Search, Video, VideoOff, ScanBarcode, History, ImageUp } from "lucide-react";
-import Link from "next/link";
+
 import { ApiError, apiFetch, toUserMessage, type ProductWithScore } from "@/lib/api";
 import { ProductLabelRecovery } from "./ProductLabelRecovery";
-import { ProductSummary } from "./ProductSummary";
+import { LabelActions, ProductSummary } from "./ProductSummary";
 import { ScanHistoryPanel } from "./ScanHistoryPanel";
 
 export function BarcodeScanPanel() {
@@ -23,6 +23,8 @@ export function BarcodeScanPanel() {
   const [historyVersion, setHistoryVersion] = useState(0);
   const [missingBarcode, setMissingBarcode] = useState<string | null>(null);
   const lookupId = useRef(0);
+  const resultRef = useRef<HTMLElement>(null);
+  useEffect(() => { if (result) resultRef.current?.focus(); }, [result]);
 
   const cameraRequest = useRef(0);
   useEffect(
@@ -244,35 +246,10 @@ export function BarcodeScanPanel() {
         />
       ) : null}
 
-      {/* Result */}
-      {result ? (
-        <>
-          <section
-            className="card toolbar"
-            style={{
-              justifyContent: "space-between",
-              background: "var(--accent-soft)",
-              borderColor: "var(--line-solid)",
-            }}
-          >
-            <div>
-              <p className="eyebrow" style={{ marginBottom: 2 }}>
-                Quét hoàn tất
-              </p>
-              <p style={{ margin: 0, fontSize: 13.5, fontWeight: 500, color: "var(--ink-2)" }}>
-                Xem khẩu phần, so sánh hoặc hỏi về sản phẩm.
-              </p>
-            </div>
-            <Link
-              className="button"
-              href={`/product/${result.product.barcode}${result.product.version_id ? "?version=" + result.product.version_id : ""}`}
-            >
-              Xem chi tiết
-            </Link>
-          </section>
+      {result && <section ref={resultRef} tabIndex={-1} className="scan-result" aria-label="Kết quả quét">
+          <div className="entry-actions"><LabelActions product={result.product} details/></div>
           <ProductSummary data={result} />
-        </>
-      ) : null}
+        </section>}
 
       <section className="scan-history">
         <div style={{ display: "flex", alignItems: "center", gap: 8 }}>

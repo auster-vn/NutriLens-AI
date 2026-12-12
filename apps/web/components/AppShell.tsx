@@ -26,8 +26,8 @@ import { useAuth } from "./AuthProvider";
 const nav = [
   { href: "/", label: "Tổng quan", icon: LayoutDashboard },
   { href: "/scan", label: "Quét mã", icon: ScanLine },
-  { href: "/compare", label: "So sánh", icon: Columns2 },
   { href: "/chat", label: "Chat AI", icon: MessagesSquare },
+  { href: "/compare", label: "So sánh", icon: Columns2 },
   { href: "/pantry", label: "Tủ đồ", icon: PackageOpen },
   { href: "/favorites", label: "Yêu thích", icon: Heart },
   { href: "/meal-planner", label: "Bữa ăn", icon: Soup },
@@ -39,7 +39,7 @@ const mobileTabs = [
   { href: "/", label: "Tổng quan", icon: LayoutDashboard },
   { href: "/scan", label: "Quét", icon: ScanLine },
   { href: "/chat", label: "Chat AI", icon: MessagesSquare },
-  { href: "/meal-planner", label: "Bữa ăn", icon: Soup },
+  { href: "/compare", label: "So sánh", icon: Columns2 },
 ];
 const mobileMore = nav.filter((item) => !mobileTabs.some((tab) => tab.href === item.href));
 

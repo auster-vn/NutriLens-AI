@@ -83,7 +83,11 @@ flowchart TD
 
 ## Món Việt và khẩu phần
 
-Thử hỏi “Một tô phở bò bao nhiêu calo?”, “150 g ức gà sống có bao nhiêu đạm?” hoặc “Ăn chay lấy đạm từ đâu?”. NutriLens phân biệt phần mẫu của từng món với số liệu trên 100 g ăn được. Khi bạn ghi khối lượng, chat tính từ bảng gốc và giữ nguyên số liệu nguồn trong trích dẫn. Với món có nhiều phiên bản, chat ghi tên từng mẫu.
+Thử [so sánh hai phần phở bò](https://nutrilens-rag.netlify.app/chat?food=pho-bo) hoặc [tính lượng đạm trong 150 g ức gà](https://nutrilens-rag.netlify.app/chat?food=uc-ga). Mỗi dòng ghi tên món, lượng chất và chỉ số nguồn. Mở **Cách tính** để kiểm tra phép quy đổi từ 100 g, hoặc chọn số nguồn để đọc đoạn trích gốc. Phần mẫu có thể khác lượng bạn thực sự ăn.
+
+Sau khi quét, chọn **Hỏi về nhãn này** hoặc **So sánh** để giữ đúng mã vạch và phiên bản nhãn. Khi so sánh, ứng dụng tính chênh lệch theo chất đã chọn nếu cả hai nhãn có số liệu trên cùng 100 g hoặc cùng 100 ml. Trong câu hỏi kết hợp, phần giải thích chung có nguồn riêng.
+
+API tiếp tục trả về `answer` và `citations`. Khi có số liệu phù hợp, `nutrition.items` chứa tên món, chỉ số nguồn bắt đầu từ 1 và các dòng dinh dưỡng. Mỗi dòng có thể kèm cơ sở tính và công thức quy đổi. Giao diện dùng `answer` nếu thiếu dữ liệu có cấu trúc.
 
 [Bảng dữ liệu và cách kiểm tra](docs/FOOD_TABLES.md) gồm 550 phần món, 656 bản ghi trên 100 g và 12 hướng dẫn phối bữa, chọn thực phẩm và vi chất. Đây là số liệu tham khảo. Khẩu phần thực tế và công thức ở mỗi quán có thể khác.
 

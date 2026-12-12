@@ -14,7 +14,7 @@ test("demo user completes a personalized nutrition workflow", async ({ page }) =
   await page.getByLabel("Câu hỏi của bạn").fill("Protein trên nhãn dinh dưỡng có ý nghĩa gì?");
   await page.getByRole("button", { name: "Gửi câu hỏi" }).click();
   await expect(page.getByRole("heading", { name: "Nguồn trích dẫn" })).toBeVisible();
-  await expect(page.getByText("Protein Basics", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Chất đạm (protein) trên nhãn thực phẩm", { exact: true }).first()).toBeVisible();
 });
 
 test("featured food opens a cited answer with expandable passages", async ({ page }) => {

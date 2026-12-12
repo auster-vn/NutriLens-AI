@@ -16,7 +16,7 @@ from app.rag.contracts import IndexedChunk, RetrievalHit, SourceDocument
 from app.rag.embeddings import EmbeddingProvider, create_embedding_provider
 from app.rag.experiment import RetrievalExperiment
 from app.rag.food_lookup import food_lookup
-from app.rag.food_tables import BASES, table_answer
+from app.rag.food_tables import BASES, table_answer, vegetable_reading
 from app.rag.pipeline import current_knowledge, source_rejection
 from app.rag.retrieval import HybridRetriever
 from app.rag.service import (
@@ -30,7 +30,7 @@ from app.rag.service import (
 )
 from app.rag.text import question_key
 from app.schemas.products import ProductOut
-from app.schemas.rag import ChatResponse, Citation, CitationPassage
+from app.schemas.rag import ChatResponse, Citation, CitationPassage, NutritionReading
 
 
 @dataclass(frozen=True)
@@ -105,15 +105,22 @@ async def answer_with_retrieval(
     if not matching_product and not (barcode or refers_to_label(question)):
         return await _knowledge_answer(session, question, route, release_id=release_id)
     if matching_product:
-        label, incomplete = product_answer(question, product)
+        reading = NutritionReading()
+        label, incomplete = product_answer(question, product, reading)
         evidence = {
             "barcode": product.barcode, "version": product.version_id, "source": product.source,
             "verified_at": product.verified_at, "stale": product.stale,
         }
         label_answer = _direct_answer(route, label, "product_label", abstained=incomplete, evidence=evidence)
+        if reading.items or reading.allergens:
+            label_answer.nutrition = reading
+            if incomplete and (reading.items or (reading.allergens and (
+                reading.allergens.present or reading.allergens.possible
+            ))):
+                label_answer.partial = True
     else:
-        label = ("Chưa lấy được nhãn của mã vạch này để trả lời về sản phẩm." if barcode
-                 else "Bạn gửi mã vạch hoặc quét nhãn để mình xem đúng sản phẩm nhé.")
+        label = ("Chưa tìm được nhãn ứng với mã vạch này. Kiểm tra lại dãy số hoặc quét lại bao bì." if barcode
+                 else "Bạn hãy quét mã vạch hoặc nhập dãy số trên bao bì để tra đúng sản phẩm.")
         label_answer = _direct_answer(route, label, "missing_label")
 
     _, explanation = split_explanation(question)
@@ -132,9 +139,12 @@ async def answer_with_retrieval(
         session, explanation or question, route, release_id=release_id, require_heading=require_heading,
     )
     if answer.citations:
+        answer.explanation = answer.answer
         answer.answer = label + "\n\nThông tin chung: " + answer.answer
     else:
-        answer.answer = label + " Chưa có nguồn còn hiệu lực cho phần giải thích."
+        answer.explanation = "Chưa có nguồn còn hiệu lực cho phần giải thích."
+        answer.answer = label + " " + answer.explanation
+    answer.nutrition = label_answer.nutrition
     answer.partial = label_answer.abstained != answer.abstained
     answer.abstained = label_answer.abstained and answer.abstained
     answer.product_evidence = label_answer.product_evidence
@@ -182,8 +192,24 @@ async def _knowledge_answer(
         if "unknown_dish" in lookup.keys:
             message = "Mình chưa có mẫu đáng tin cho món này. Bạn có thể hỏi riêng từng thành phần theo gam."
         if lookup.keys.intersection(BASES):
-            message = ("Mình chưa có số liệu phù hợp cho đúng món, cách chế biến và lượng bạn hỏi. "
-                       "Bạn có thể ghi rõ từng món, số gam phần ăn được hoặc gửi nhãn sản phẩm.")
+            if re.search(r"\b(chua benh|dieu tri|benh|thuoc|di ung|lieu dung)\b", key):
+                message = ("Bảng thành phần chỉ cho biết lượng chất dinh dưỡng trong món ăn. "
+                           "Hãy hỏi bác sĩ hoặc chuyên gia dinh dưỡng về trường hợp của bạn.")
+            elif "sugar" in lookup.nutrients and lookup.view == "composition":
+                message = ("Chưa có số liệu đường tổng số cho món này. Lượng carbohydrate bao gồm nhiều thành "
+                           "phần nên không thể dùng thay cho lượng đường. Nếu có bao bì, hãy xem dòng Đường tổng số.")
+            elif re.search(r"\b(mot|1) (qua|trai|cu|mieng)\b", key):
+                message = ("Mỗi quả, củ hoặc miếng có thể nặng khác nhau. "
+                           "Bạn hãy cân phần ăn được rồi hỏi lại với số gam và tên thực phẩm.")
+            elif lookup.grams and all(BASES.get(k) == "portion" for k in lookup.keys):
+                message = ("Bảng chỉ ghi theo phần mẫu và không cho biết phần đó nặng bao nhiêu gam. "
+                           "Bạn có thể hỏi lại tên món để xem số liệu của một phần.")
+            elif lookup.view == "unavailable":
+                message = ("Chưa có số liệu khớp với cách chế biến hoặc lượng bạn hỏi. "
+                           "Hãy ghi riêng từng món và cách nấu, kèm khối lượng phần ăn được nếu biết.")
+            else:
+                message = ("Chưa có số liệu cho chỉ tiêu bạn hỏi ở món này. "
+                           "Bạn có thể nhập tên món để xem những chỉ tiêu đã có.")
         return ChatResponse(
             route=route,
             answer=message,
@@ -202,14 +228,20 @@ async def _knowledge_answer(
             citations=[], abstained=True, disclaimer=DISCLAIMER, retrieval_strategy=context.strategy,
             release_version=context.release_version, retrieval_ms=context.retrieval_ms, retrieval_trace=context.trace,
         )
-    answer = " ".join(
+    answer = "\n\n".join(
         f"{' '.join(p.snippet for p in entry.passages)} [{i}]" for i, entry in enumerate(citations, 1)
     )
+    reading = None
     if lookup.keys.intersection(BASES):
-        answer = table_answer(hits, citations, lookup.nutrients, lookup.grams) or answer
+        result = table_answer(hits, citations, lookup.nutrients, lookup.grams)
+        if result:
+            answer, reading = result
+    elif lookup.keys and lookup.view in (None, "composition"):
+        reading = vegetable_reading(hits, citations, lookup.nutrients)
     return ChatResponse(
         route=route,
         answer=answer,
+        nutrition=reading,
         citations=citations,
         abstained=False,
         disclaimer=DISCLAIMER,

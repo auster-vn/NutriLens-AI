@@ -177,3 +177,32 @@ async def test_snapshot_and_draft_apply_same_source_admission(rag_session, monke
     for release_id in (None, (await ingest_knowledge_release(rag_session)).id):
         result = await runtime.retrieve(rag_session, "caffeine", release_id=release_id)
         assert {hit.chunk.source_filename for hit in result.hits} == {valid.filename}
+
+
+async def test_label_reading_preserves_units_qualifiers_and_missing_fields(rag_session):
+    product = ProductOut(barcode="4006381333931", version_id="a" * 64, label_fields={
+        "sugars_100g": {"basis": "serving", "raw_value": "<1 g", "serving_size": 30, "serving_unit": "g"},
+    })
+    question = "Đường và natri mỗi khẩu phần?"
+    result = await runtime.answer_with_retrieval(rag_session, question, product.barcode, product=product)
+    assert result.partial and "natri" in result.nutrition.note
+    fact, = result.nutrition.items[0].facts
+    assert (fact.label, fact.amount, fact.basis) == ("Đường", "<1 g", "mỗi khẩu phần 30 g")
+    assert not result.citations and result.explanation is None
+    product.nutriments = {"sugars_100ml": 4}
+    product.label_fields = {}
+    mixed = await runtime.answer_with_retrieval(
+        rag_session, "Hộp này có bao nhiêu đường và vì sao cần hạn chế đường bổ sung?",
+        product.barcode, product=product,
+    )
+    assert mixed.nutrition.items[0].facts[0].basis == "100 ml"
+    assert "WHO" in mixed.explanation and "4 g" not in mixed.explanation
+    assert "4 g/100 ml" in mixed.answer and mixed.product_evidence["version"] == product.version_id
+    product.allergens = ["milk"]
+    product.traces = ["peanut"]
+    safety = await runtime.answer_with_retrieval(
+        rag_session, "Sản phẩm này có chất gây dị ứng nào?", product.barcode, product=product,
+    )
+    assert safety.nutrition.allergens.present == ["milk"]
+    assert safety.nutrition.allergens.possible == ["peanut"]
+    assert not safety.nutrition.items

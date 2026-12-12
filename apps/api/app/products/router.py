@@ -351,15 +351,9 @@ async def compare_products(
     score_b = await score_cached_product(session, product_b, request.user_profile)
 
     dims = _compare_dimensions(product_a.nutriments or {}, product_b.nutriments or {})
-    if any(row["a"] is None or row["b"] is None for row in dims):
-        recommendation = "Một số chỉ số thiếu dữ liệu cùng cơ sở. Hãy đối chiếu các dòng có đủ hai giá trị."
-    elif any(row["key"].endswith("_100ml") for row in dims):
-        recommendation = "Bạn có thể đối chiếu từng giá trị trên cùng 100 ml."
-    elif score_a.score == score_b.score:
-        recommendation = "Hai sản phẩm khá cân bằng; hãy ưu tiên dị ứng, khẩu vị và dữ liệu còn thiếu."
-    else:
-        better = "A" if score_a.score > score_b.score else "B"
-        recommendation = f"Nếu ưu tiên {request.user_profile.goal}, chọn sản phẩm {better}."
+    recommendation = _comparison_summary(
+        dims, request.user_profile.goal, product_a.name or product_a.barcode, product_b.name or product_b.barcode,
+    )
 
     return ProductCompareOut(
         product_a=ProductWithScore(product=product_to_schema(product_a), score=score_a),
@@ -369,12 +363,43 @@ async def compare_products(
     )
 
 
+def _comparison_summary(rows: list[dict], goal: str, first: str, second: str) -> str:
+    target = {
+        "low_sugar": ("sugars", "đường"), "low_sodium": ("sodium", "natri"),
+        "high_protein": ("proteins", "đạm"), "weight_loss": ("energy-kcal", "năng lượng"),
+    }.get(goal)
+    pairs = [r for r in rows if r["a"] is not None and r["b"] is not None]
+    if not target:
+        if not pairs:
+            return "Chưa có chỉ số nào được ghi trên cùng 100 g hoặc cùng 100 ml ở cả hai nhãn."
+        return "Hãy đối chiếu các dòng có đủ hai giá trị rồi kiểm tra lượng bạn thực sự ăn."
+    nutrient, label = target
+    if first == second:
+        first, second = f"{first} (A)", f"{second} (B)"
+    summaries = []
+    for row in pairs:
+        if not row["key"].startswith(nutrient + "_"):
+            continue
+        basis = "100 ml" if row["key"].endswith("_100ml") else "100 g"
+        a, b = row["a"], row["b"]
+        if a == b:
+            summaries.append(f"Hai nhãn ghi cùng lượng {label} trên {basis}.")
+            continue
+        higher = goal == "high_protein"
+        left, right = (first, second) if (a > b) == higher else (second, first)
+        amount = format(abs(a - b), ".6g").replace(".", ",")
+        unit = "kcal" if nutrient == "energy-kcal" else f"g {label}"
+        direction = "nhiều" if higher else "ít"
+        summaries.append(f"Trên {basis}, {left} {direction} hơn {right} {amount} {unit}.")
+    return " ".join(summaries) or f"Chưa đủ số liệu {label} trên cùng 100 g hoặc cùng 100 ml để so sánh."
+
+
 def _compare_dimensions(a: dict, b: dict) -> list[dict]:
     labels = {
         "sugars_100g": "Đường",
-        "energy-kcal_100g": "Calories",
-        "proteins_100g": "Protein",
-        "sodium_100g": "Sodium",
+        "energy-kcal_100g": "Năng lượng",
+        "proteins_100g": "Đạm",
+        "sodium_100g": "Natri",
         "saturated-fat_100g": "Chất béo bão hòa",
         "fiber_100g": "Chất xơ",
     }

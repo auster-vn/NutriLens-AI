@@ -53,3 +53,22 @@ async def test_selected_label_keeps_its_own_numbers_and_ingredient_list(rag_sess
     product.ingredients_text = None
     result = await answer_with_retrieval(rag_session, "Có chứa diếp cá không?", product.barcode, product=product)
     assert result.abstained and not result.citations and "fish" not in result.answer
+
+
+async def test_vegetable_facts_retain_units_and_direct_citations(rag_session):
+    answer = await answer_with_retrieval(rag_session, "rau diếp cá")
+    assert "Houttuynia cordata" in answer.nutrition.introduction
+    item, = answer.nutrition.items
+    assert answer.citations[item.citation - 1].source == "diep_ca_composition.md"
+    assert [(f.label, f.amount) for f in item.facts] == [
+        ("Năng lượng", "22 kcal"), ("Đạm", "2,9 g"), ("Glucid", "2,7 g"),
+        ("Xơ (celluloza)", "1,8 g"), ("Vitamin C", "68 mg"),
+    ]
+    for doc in load_documents():
+        if not doc.filename.endswith("_composition.md"):
+            continue
+        query = "100 g " + doc.metadata["domains"][0]
+        result = await answer_with_retrieval(rag_session, query)
+        assert result.nutrition and result.nutrition.basis == "100 g phần ăn được", query
+        for food in result.nutrition.items:
+            assert all(f.amount in result.citations[food.citation - 1].snippet for f in food.facts), query

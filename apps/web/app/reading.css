@@ -1,0 +1,168 @@
+/* A question and its sources stay together at every width. */
+.chat-page {
+  width: min(100%, 704px);
+  padding-block: clamp(20px, 10vh, 106px) 12px;
+}
+.chat-heading h1 { color: var(--leaf); margin-bottom: 12px; }
+.chat-heading p { max-width: 55ch; margin-bottom: 0; }
+.chat-page.has-messages { width: min(100%, 1040px); padding-top: 6px; gap: 16px; }
+.has-messages .chat-heading h1 {
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0;
+  margin: 0;
+}
+.chat-thread:empty { display: none; }
+.chat-thread { overflow-wrap: anywhere; }
+.chat-thread > * { scroll-margin-top: 84px; }
+.chat-thread > * + * { border-top: 1px solid var(--line-solid); margin-top: 36px; padding-top: 30px; }
+.chat-thread h2 { max-width: 36ch; font-size: clamp(31px, 3.1vw, 44px); margin-bottom: 26px; }
+.response { display: grid; grid-template-columns: minmax(0, 1fr); gap: 26px; }
+.answer-text { max-width: 66ch; width: 100%; font-size: 17px; line-height: 1.7; }
+.answer-text p { margin-bottom: 14px; white-space: pre-line; }
+.answer-text p:last-child { margin-bottom: 0; }
+.answer-text h3 { margin: 20px 0 8px; font-size: 17px; color: var(--ink); }
+.answer-text .answer-status { color: var(--warn); font-size: 15px; font-weight: 600; }
+.answer-text .portion { margin: 0 0 4px; font-size: 15px; font-weight: 600; color: var(--leaf); }
+.food-reading h3 { margin: 0 0 8px; font-weight: 500; font-size: 17px; }
+.food-reading + .food-reading { margin-top: 22px; }
+.nutrients { margin: 0; font-variant-numeric: tabular-nums; }
+.nutrients > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+  padding: 9px 0;
+}
+.nutrients > div:first-child { border-top: 2px solid var(--leaf); }
+.nutrients dt { color: var(--ink-2); }
+.nutrients small, .source-label small { display: block; color: var(--muted); font-size: 14px; }
+.nutrients dd { margin: 0; text-align: right; color: var(--leaf); font-weight: 650; flex-shrink: 0; max-width: 55%; }
+.compare-values { margin-top: 10px; }
+.compare-values dd { font-size: clamp(20px, 2vw, 26px); }
+.single-value dd { font: 500 clamp(32px, 3vw, 42px)/1.3 var(--serif); letter-spacing: -.035em; }
+.answer-text .difference { font-weight: 600; margin: 16px 0 6px; }
+.answer-text .reading-note { margin: 12px 0 0; color: var(--muted); font-size: 15px; }
+.calculation p { font-size: 15px; font-variant-numeric: tabular-nums; }
+.reference, .reading-link, .answer-sources a, .composer-actions a {
+  color: var(--leaf);
+  text-underline-offset: 3px;
+  text-decoration: underline;
+  font-weight: 600;
+}
+.reference { font-size: 14px; padding: 4px 3px; white-space: nowrap; }
+.answer-sources { font-size: 14px; line-height: 1.55; border-top: 1px solid var(--line); padding-top: 18px; }
+.answer-sources h3 { font: 400 23px/1.2 var(--serif); letter-spacing: -.025em; color: var(--ink); }
+.answer-sources ol { margin: 0; padding-inline-start: 21px; }
+.answer-sources li { padding: 2px 0 2px 4px; scroll-margin-top: 84px; }
+.answer-sources li::marker { color: var(--muted); }
+.answer-sources li:target { background: var(--leaf-wash); outline: 4px solid var(--leaf-wash); }
+.answer-sources a:hover, .reading-link:hover, .reference:hover { color: var(--accent); }
+.answer-sources summary, .calculation summary, .label-review-score summary {
+  cursor: pointer;
+  width: fit-content;
+  padding-block: 8px;
+  color: var(--ink-2);
+  font-size: 14px;
+}
+.answer-sources summary:hover, .calculation summary:hover { color: var(--leaf); text-decoration: underline; }
+.answer-sources blockquote { margin: 0 0 12px; padding-left: 12px; border-left: 2px solid var(--leaf); color: var(--ink-2); }
+.source-label { display: grid; gap: 6px; }
+.source-label h3 { margin: 0; }
+.source-label + h3 { margin-top: 26px; }
+.ask-area { margin-top: 8px; min-width: 0; width: 100%; }
+@media (min-width: 1100px) {
+  .response.with-sources, .has-messages .ask-area { grid-template-columns: minmax(0, 1fr) 29%; column-gap: clamp(36px, 4.5vw, 72px); }
+  .answer-sources { border: 0; border-left: 1px solid var(--line-solid); padding: 0 0 0 24px; align-self: start; }
+  .has-messages .ask-area { display: grid; }
+  .ask-area > * { grid-column: 1; }
+}
+.chat-composer {
+  padding: 12px 14px 10px;
+  border: 1px solid var(--line-solid);
+  border-radius: 17px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+.chat-composer:focus-within { border-color: var(--leaf); }
+.chat-composer textarea {
+  display: block;
+  width: 100%;
+  min-height: 52px;
+  padding: 5px;
+  background: transparent;
+  border: 0;
+  font-size: 16px;
+  line-height: 1.45;
+  resize: vertical;
+  box-shadow: none;
+}
+.chat-composer textarea::placeholder { color: var(--muted); }
+.composer-actions, .attached-code, .context-toggle, .attached-code button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.composer-actions { justify-content: space-between; font-size: 14px; }
+.context-toggle, .attached-code button, .chat-suggestions button {
+  padding: 4px;
+  min-height: 44px;
+  text-align: left;
+  color: var(--ink-2);
+  background: none;
+  border: 0;
+  cursor: pointer;
+}
+.attached-code { color: var(--leaf); margin: 0 0 10px; border-bottom: 1px solid var(--line); padding-bottom: 10px; }
+.attached-code label { flex: 1; min-width: 0; font-size: 14px; }
+.attached-code small { margin-left: 10px; font-size: 13px; color: var(--muted); }
+.attached-code input { display: block; width: 100%; font-size: 16px; background: transparent; padding: 4px 0; border: 0; }
+.attached-code button { width: 44px; justify-content: center; }
+.send-button { width: 44px; height: 44px; flex-shrink: 0; padding: 0; border-radius: 50%; background: var(--leaf); color: var(--rail); }
+.chat-suggestions { display: grid; margin-top: 24px; }
+.chat-suggestions button { border-bottom: 1px solid var(--line); padding: 13px 4px; font-size: 16px; line-height: 1.5; }
+.chat-suggestions button:hover, .context-toggle:hover, .attached-code button:hover { color: var(--leaf); background: var(--leaf-wash); }
+@media (max-width: 760px) {
+  .chat-page { gap: 16px; padding-block: 0; }
+  .chat-thread h2 { font-size: 29px; margin-bottom: 18px; }
+  .answer-text { font-size: 16px; }
+  .response { gap: 16px; }
+  .answer-sources { padding-top: 14px; }
+  .answer-sources summary { padding: 10px 0; }
+  .chat-composer { padding: 9px 10px 7px; }
+  .chat-suggestions { margin-top: 12px; }
+  .chat-heading p { font-size: 15px; }
+  .single-value dd { font-size: 29px; }
+}
+
+/* Scanned, saved and compared products share the same label. */
+.scan-result { display: grid; gap: 20px; scroll-margin: 80px; }
+.scan-result:focus { outline: 0; }
+.entry-actions { align-items: center; }
+.entry-actions .reading-link { padding: 10px 8px; }
+.label-content { padding: clamp(16px, 2vw, 30px); border: 1px solid var(--line); border-radius: 16px; overflow-wrap: anywhere; background: var(--panel); }
+.product-identity { display: flex; align-items: center; gap: 16px; border-bottom: 1px solid var(--line-solid); padding-bottom: 16px; }
+.product-identity img { object-fit: contain; }
+.product-identity h2 { margin-bottom: 6px; font-size: 28px; }
+.product-identity p { margin: 2px 0; color: var(--muted); }
+.product-identity strong { color: var(--warn); }
+.label-columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 315px), 1fr));
+  margin-top: 24px;
+  gap: 32px;
+}
+.label-columns h3 { font: 400 23px/1.2 var(--serif); color: var(--ink); letter-spacing: -.025em; }
+.label-columns .nutrients { font-size: 16px; }
+.label-columns .nutrients small { font-size: 13px; }
+.label-notes { display: grid; align-content: start; gap: 20px; font-size: 15px; }
+.label-notes p { color: var(--ink-2); margin-bottom: 8px; line-height: 1.55; }
+.label-review-score { padding-top: 8px; border-top: 1px solid var(--line); }
+.label-review-score summary { font-weight: 600; color: var(--leaf); }
+.compare-summary h2 { color: var(--leaf); line-height: 1.4; }
+.compare-summary table { table-layout: fixed; width: 100%; border-collapse: collapse; font-size: 15px; }
+.compare-summary th, .compare-summary td { border-bottom: 1px solid var(--line-solid); padding: 12px 4px; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.compare-summary th:first-child { width: 40%; text-align: left; font-weight: 500; }
+.compare-summary p { margin-top: 12px; }

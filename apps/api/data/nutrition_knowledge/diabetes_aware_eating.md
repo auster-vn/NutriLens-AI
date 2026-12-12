@@ -1,9 +1,9 @@
 ```json
-{"review_owner": "nutrition-editor", "authority":"CDC / editorial synthesis","source_url":"https://www.cdc.gov/diabetes/healthy-eating/index.html","jurisdiction":"global","risk_level":"health","effective_from":"2026-01-01","expires_at":"2027-01-01","reviewed_at":"2026-07-10","evidence_level":"primary","domains":["nutrition","sugar","diabetes aware"],"status":"approved"}
+{"review_owner":"nutrition-editor","authority":"CDC","source_url":"https://www.cdc.gov/diabetes/healthy-eating/diabetes-meal-planning.html","jurisdiction":"US","risk_level":"health","effective_from":"2026-12-12","expires_at":"2027-03-12","reviewed_at":"2026-12-12","evidence_level":"primary","domains":["nutrition","carbohydrate","diabetes aware"],"status":"approved"}
 ```
 
-# Diabetes-aware Eating
+# Khẩu phần và đường huyết
 
-Người cần kiểm soát đường huyết thường phải chú ý tổng carbohydrate, đường thêm vào, khẩu phần và tần suất ăn. NutriLens không chẩn đoán tiểu đường và không thay thế hướng dẫn của bác sĩ.
+Khi theo dõi đường huyết, hãy xem tổng carbohydrate và lượng thực phẩm bạn thực sự ăn. Chỉ nhìn dòng đường có thể bỏ sót phần tinh bột trong bữa ăn.
 
-Khi dữ liệu đường hoặc carbohydrate bị thiếu, app nên nói rõ dữ liệu thiếu.
+Khẩu phần ghi trên nhãn có thể khác với phần bạn ăn. Nếu đang điều trị tiểu đường, hãy trao đổi với bác sĩ hoặc chuyên gia dinh dưỡng về lượng carbohydrate phù hợp cho mỗi bữa.

@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
-import { ArrowRight, BookOpen, ChevronRight, Columns2, MessagesSquare, ScanLine, Soup } from "lucide-react";
+import { ArrowRight, Beef, ChevronRight, Columns2, MessagesSquare, ScanLine, Soup } from "lucide-react";
 import { toUserMessage } from "@/lib/api";
 import { useAuth } from "./AuthProvider";
 
@@ -28,10 +28,8 @@ export function WelcomePanel() {
     <div className="welcome-page">
       <section className="welcome-hero" aria-labelledby="welcome-heading">
         <div className="welcome-copy">
-          <h1 id="welcome-heading">Đọc nhãn và tra cứu thực phẩm</h1>
-          <p>
-            Xem lượng đường trong hộp sữa hay tìm hiểu một loại rau quen thuộc. Mở từng nguồn để đối chiếu số liệu.
-          </p>
+          <h1 id="welcome-heading">Dinh dưỡng trong từng khẩu phần</h1>
+          <p>Quét mã vạch để đọc nhãn, hoặc nhập tên món và lượng bạn ăn để tra cứu theo khẩu phần.</p>
           <div className="entry-actions">
             <Link className="button" href="/scan">
               <ScanLine size={19} aria-hidden />
@@ -66,7 +64,26 @@ export function WelcomePanel() {
       </section>
       <div className="welcome-lower">
         <section className="tools" aria-labelledby="tools-heading">
-          <h2 id="tools-heading">Công cụ dinh dưỡng</h2>
+          <h2 id="tools-heading">Tra cứu món ăn</h2>
+          <Link href="/chat?food=pho-bo">
+            <Soup aria-hidden />
+            <span>
+              <strong>Một tô phở bò bao nhiêu calo?</strong>
+              <small>Đối chiếu phở bò chín và phở bò tái.</small>
+            </span>
+            <ChevronRight aria-hidden />
+          </Link>
+          <Link href="/chat?food=uc-ga">
+            <Beef aria-hidden />
+            <span>
+              <strong>150 g ức gà bao nhiêu đạm?</strong>
+              <small>Xem cách quy đổi từ 100 g thịt sống.</small>
+            </span>
+            <ChevronRight aria-hidden />
+          </Link>
+        </section>
+        <section className="tools">
+          <h2>Đọc nhãn thực phẩm</h2>
           <Link href="/compare">
             <Columns2 aria-hidden />
             <span>
@@ -75,28 +92,26 @@ export function WelcomePanel() {
             </span>
             <ChevronRight aria-hidden />
           </Link>
-          <Link href="/meal-planner">
-            <Soup aria-hidden />
+          <Link href="/chat?food=chat-xo">
+            <MessagesSquare aria-hidden />
             <span>
-              <strong>Lên thực đơn</strong>
-              <small>Chọn bữa ăn theo nguyên liệu và ngân sách.</small>
+              <strong>Chất xơ trên nhãn có ý nghĩa gì?</strong>
+              <small>Đọc lượng chất xơ theo mỗi phần ăn.</small>
             </span>
             <ChevronRight aria-hidden />
           </Link>
         </section>
-        <section className="demo-panel">
-          <BookOpen size={22} aria-hidden />
-          <h2>Dùng thử với dữ liệu mẫu</h2>
-          <p>Xem lịch sử quét, tủ đồ và thực đơn trong một tài khoản mẫu.</p>
-          <button type="button" disabled={opening || loading} onClick={openDemo}>
-            {opening ? "Đang mở…" : "Mở tài khoản mẫu"}
-          </button>
-          {error && (
-            <p role="alert" className="error">
-              {error}
-            </p>
-          )}
-        </section>
+      </div>
+      <div className="demo-panel">
+        <p>Xem thử lịch sử quét, tủ đồ và thực đơn.</p>
+        <button type="button" disabled={opening || loading} onClick={openDemo}>
+          {opening ? "Đang mở…" : "Mở tài khoản mẫu"}
+        </button>
+        {error && (
+          <p role="alert" className="error">
+            {error}
+          </p>
+        )}
       </div>
     </div>
   );

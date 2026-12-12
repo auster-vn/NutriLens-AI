@@ -91,3 +91,30 @@ async def test_food_names_do_not_override_methods_or_additive_verbs(rag_session)
     ]:
         answer = await answer_with_retrieval(rag_session, question)
         assert source in {c.source for c in answer.citations}, (question, answer.answer)
+
+
+async def test_readings_keep_the_reference_observation_separate_from_a_scaled_answer(rag_session):
+    from app.rag.food_tables import table_answer
+    from app.rag.runtime import retrieve
+
+    query = "150 g ức gà bao nhiêu đạm?"
+    answer = await answer_with_retrieval(rag_session, query)
+    reading = answer.nutrition
+    assert reading.basis == "150 g phần ăn được"
+    item, = reading.items
+    fact, = item.facts
+    assert item.citation == 1 and item.name in answer.citations[0].snippet
+    assert fact.label == "Đạm" and fact.amount == "34,29 g"
+    assert fact.calculation == "22,86 g × 150 ÷ 100 ≈ 34,29 g"
+    changed = answer.citations[0].model_copy(update={"snippet": "Số liệu khác."})
+    hits = (await retrieve(rag_session, query)).hits
+    assert table_answer(hits, [changed], frozenset({"protein"}), Decimal(150)) is None
+
+    dishes = await answer_with_retrieval(rag_session, "Một tô phở bò bao nhiêu calo?")
+    comparison = dishes.nutrition
+    assert len(comparison.items) == 2 and "15 kcal" in comparison.comparison
+    for i, dish in enumerate(comparison.items):
+        assert dish.citation == i + 1 and dish.name in dishes.citations[i].title
+        assert dish.name.lower() in comparison.comparison.lower() and not dish.facts[0].calculation
+    unsupported = await answer_with_retrieval(rag_session, "bún chả bao nhiêu đường")
+    assert unsupported.nutrition is None and unsupported.abstained and "carbohydrate" in unsupported.answer

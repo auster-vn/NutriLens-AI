@@ -1,9 +1,9 @@
 ```json
-{"review_owner": "nutrition-editor", "authority":"FDA / editorial synthesis","source_url":"https://www.fda.gov/food/nutrition-facts-label/dietary-fiber-nutrition-facts-label","jurisdiction":"global","risk_level":"health","effective_from":"2026-01-01","expires_at":"2027-01-01","reviewed_at":"2026-07-10","evidence_level":"secondary","domains":["nutrition","fiber","whole grains"],"status":"approved"}
+{"review_owner":"nutrition-editor","authority":"FDA","source_url":"https://www.accessdata.fda.gov/scripts/InteractiveNutritionFactsLabel/assets/InteractiveNFL_DietaryFiber_October2021.pdf","jurisdiction":"US","risk_level":"health","effective_from":"2026-12-12","expires_at":"2027-03-12","reviewed_at":"2026-12-12","evidence_level":"secondary","domains":["nutrition","fiber","whole grains","chất xơ"],"status":"approved"}
 ```
 
-# Fiber and Whole Grains
+# Chất xơ và ngũ cốc nguyên hạt
 
-Chất xơ giúp bữa ăn no lâu hơn và thường cao hơn trong ngũ cốc nguyên hạt, đậu, rau, trái cây. Khi fiber_100g bị thiếu, app nên báo thiếu dữ liệu thay vì đoán.
+Chất xơ là một loại carbohydrate mà cơ thể không tiêu hóa hoàn toàn. Chất xơ có thể giúp bạn no lâu hơn. Ngũ cốc nguyên hạt, các loại đậu, rau và trái cây đều cung cấp chất xơ.
 
-Khi so sánh sản phẩm cùng loại, lựa chọn có fiber_100g cao hơn thường là điểm cộng.
+Trên nhãn, hãy tìm dòng Chất xơ hoặc Dietary Fiber. Nếu hai nhãn cùng ghi lượng chất xơ trên 100 g, bạn có thể so sánh trực tiếp. Nếu ghi theo khẩu phần, hãy kiểm tra khối lượng mỗi phần trước.
