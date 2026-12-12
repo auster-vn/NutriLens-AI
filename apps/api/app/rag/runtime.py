@@ -16,6 +16,7 @@ from app.rag.contracts import IndexedChunk, RetrievalHit, SourceDocument
 from app.rag.embeddings import EmbeddingProvider, create_embedding_provider
 from app.rag.experiment import RetrievalExperiment
 from app.rag.food_lookup import food_lookup
+from app.rag.food_tables import BASES, table_answer
 from app.rag.pipeline import current_knowledge, source_rejection
 from app.rag.retrieval import HybridRetriever
 from app.rag.service import (
@@ -58,7 +59,7 @@ async def retrieve(
         release_version = release.version
         sources = []
     else:
-        release_id, release_version, sources = await current_knowledge(session)
+        release_id, release_version, sources = await current_knowledge(session, food_lookup(question).keys)
     if release_id:
         experiment = RetrievalExperiment(settings, _embedding_provider())
         try:
@@ -177,7 +178,12 @@ async def _knowledge_answer(
         message = "Mình chưa có đủ nguồn đáng tin trong kho kiến thức để trả lời chắc chắn."
         if lookup.keys:
             message = ("Mình chưa có số liệu cho đúng thực phẩm và dạng chế biến bạn hỏi."
-                       if lookup.nutrients else "Mình chưa có tài liệu về loại rau này hỗ trợ kết luận bạn hỏi.")
+                       if lookup.nutrients else "Mình chưa có dữ liệu phù hợp để kết luận về món hoặc thực phẩm này.")
+        if "unknown_dish" in lookup.keys:
+            message = "Mình chưa có mẫu đáng tin cho món này. Bạn có thể hỏi riêng từng thành phần theo gam."
+        if lookup.keys.intersection(BASES):
+            message = ("Mình chưa có số liệu phù hợp cho đúng món, cách chế biến và lượng bạn hỏi. "
+                       "Bạn có thể ghi rõ từng món, số gam phần ăn được hoặc gửi nhãn sản phẩm.")
         return ChatResponse(
             route=route,
             answer=message,
@@ -199,6 +205,8 @@ async def _knowledge_answer(
     answer = " ".join(
         f"{' '.join(p.snippet for p in entry.passages)} [{i}]" for i, entry in enumerate(citations, 1)
     )
+    if lookup.keys.intersection(BASES):
+        answer = table_answer(hits, citations, lookup.nutrients, lookup.grams) or answer
     return ChatResponse(
         route=route,
         answer=answer,

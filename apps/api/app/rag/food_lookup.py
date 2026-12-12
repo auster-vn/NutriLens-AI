@@ -2,8 +2,11 @@
 
 import re
 from dataclasses import dataclass
+from decimal import Decimal
 
-from app.rag.text import question_key
+from app.rag.food_tables import BASES, NAMES
+from app.rag.meal_guides import guide_key
+from app.rag.text import fold_vietnamese, question_key
 
 # Keep names available when an individual reference expires or is withdrawn.
 # A known ingredient with no eligible source must not fall back to a homonym.
@@ -29,17 +32,25 @@ _ALIASES = {
     "tia_to": ("tía tô", "tử tô", "Perilla frutescens"),
     "hung_que": ("húng quế", "húng giổi", "é quế", "Ocimum basilicum"),
 }
-_NAMES = {question_key(alias): key for key, aliases in _ALIASES.items() for alias in aliases}
+_NAMES = {**NAMES, **{question_key(alias): {key} for key, aliases in _ALIASES.items() for alias in aliases}}
 _PATTERN = re.compile(r"\b(?:" + "|".join(map(re.escape, sorted(_NAMES, key=len, reverse=True))) + r")\b")
 
 _NUTRIENTS = {
-    "energy": r"calo|kcal|calories?|nang luong",
+    "energy": r"calo|kcal|calories?|nang luong|cal",
     "protein": r"dam|proteins?",
     "carbohydrate": r"glucid|carbohydrates?|carbs?|bot duong",
     "fiber": r"xo|celluloza|fiber|fibre",
     "sugar": r"duong|sugars?",
     "vitamin_c": r"vitamin c|ascorbic acid",
-    "other": r"vitamin (?!c\b)\w+|chat beo|lipid|natri|sodium|canxi|calci|sat|kem|kali|omega|cholesterol",
+    "fat": r"chat beo|lipids?|fat|chat mo",
+    "sodium": r"natri|sodium",
+    "calcium": r"canxi|calci|calcium",
+    "potassium": r"kali|potassium",
+    "iron": r"sat|iron",
+    "zinc": r"kem|zinc",
+    "cholesterol": r"cholesterol",
+    "other": r"vitamin (?!c\b)\w+|omega|muoi|magie|magnesium|phot pho|purin|chi so gi|bao hoa|trans fat"
+             r"|folate|axit folic|gluten|lactose|duong huyet|iod|i ot|b12|vit d",
 }
 
 
@@ -48,6 +59,7 @@ class FoodLookup:
     keys: frozenset[str]
     nutrients: frozenset[str]
     view: str | None
+    grams: Decimal | None = None
 
     def accepts(self, metadata: dict) -> bool:
         key = metadata.get("food_key")
@@ -70,28 +82,91 @@ def asks_for_ingredient(question: str) -> bool:
                for m in _PATTERN.finditer(plain))
 
 
+_MASS = re.compile(r"\b(\d+(?:[.,]\d+)?)\s*(kg|g|gam|gram)\b")
+_PORTION = re.compile(r"\b(to|bat|chen|dia|suat|phan an|khau phan|ly|coc)\b")
+# Do not serve values for a raw ingredient inside an unknown recipe or drink.
+_UNSUPPORTED = re.compile(
+    r"\b(ep|sinh to|kho|luoc|xao|say|chien|ran|nuong|hap|rang|ham|rim|om|tron|quay|nau|"
+    r"canh|chao|sot|thit|hai san|nuoc|bot|sua|banh|mi|pho|bun|com|keo|che|bo|ga|tom|ca|"
+    r"chay|lat|vien|chua benh|them|khong co|bo bot|bot di|it dau|khong dau|khong duong|chin|tai|"
+    r"tuoi|song|dac biet|nuoc leo|khong da|da ga|khong mo|khong thit|xoi mo|ram|kho to|"
+    r"pate|xuc xich|cha ca|xa xiu|thap cam|dac san|mat ong|rim|nuong|kho ga|ngam|ot|sua dac|"
+    r"ung thu|than|huyet ap|tieu hoa|viem|dau da day|chong chi dinh|beo phi|me bau|cho be|"
+    r"cach lam|cong thuc|co tot|an duoc|nen an|an kieng|dieu tri|tac dung|co loi|an toan|"
+    r"tre em|em be|ba bau|cho con bu|dau than|tang huyet ap|gout|gut|tang can|tieu chay)\b"
+)
+
+
+def _plain(question: str) -> str:
+    plain = question_key(re.sub(r"\b(cảm|cấm|cầm|tạo|ơi|buổi|chuỗi|ôi|ói|tảo)\b", " ", question.casefold()))
+    # 'Buổi sáng', 'cảm', 'tạo' and 'ơi' are not fruit names.
+    plain = re.sub(r"\bbuoi (?=sang|trua|chieu|toi|an)\b|\b(cam on|cam giac|tao ra|tao nen|ban oi)\b", " ", plain)
+    return " ".join(plain.split())
+
+
 def food_lookup(question: str) -> FoodLookup:
-    plain = question_key(question)
-    keys = frozenset(_NAMES[match[0]] for match in _PATTERN.finditer(plain))
-    if not keys:
-        return FoodLookup(keys, frozenset(), None)
+    plain = _plain(question)
+    matches = list(_PATTERN.finditer(plain))
+    if not matches and (guide := guide_key(plain)):
+        return FoodLookup(frozenset({guide}), frozenset(), "guide")
+    if not matches and not re.search(r"\b(nhan|san pham|barcode|hop|chai|nay)\b", plain) and re.search(
+        r"\b(com tam|goi cuon|ca phe sua da|tra sua|(?:bun|pho|banh mi|chao|xoi|hu tieu|com) \w+)\b", plain
+    ):
+        return FoodLookup(frozenset({"unknown_dish"}), frozenset(), "unavailable")
+    # Generic questions on fish and omega-3 still use the seafood reference.
+    if not matches or (re.search(r"\bomega 3\b", plain) and {m[0] for m in matches} == {"ca hoi"}
+                       and not re.search(r"\b(bao nhieu|mg|gam|\d+g?|lieu)\b", plain.replace("omega 3", ""))):
+        return FoodLookup(frozenset(), frozenset(), None)
+    amounts = _MASS.findall(fold_vietnamese(question))
+    grams = None
+    if amounts:
+        number, unit = amounts[0]
+        grams = Decimal(number.replace(",", ".")) * (1000 if unit == "kg" else 1) if len(number) <= 8 else Decimal(0)
     rest = without_food_names(plain)
+    portion = bool(_PORTION.search(rest))
+    resolved = set()
+    for match in matches:
+        options = _NAMES[match[0]]
+        desired = "100g" if amounts else "portion"
+        resolved.update({k for k in options if BASES.get(k) == desired} or options)
+    keys = frozenset(resolved)
     # Distinguish the word dưỡng in “dinh dưỡng” from đường (sugar).
     terms = re.sub(r"\b(dinh duong|bot duong)\b", lambda m: "carb" if m[0] == "bot duong" else "", rest)
     nutrients = frozenset(k for k, pattern in _NUTRIENTS.items() if re.search(r"\b(?:" + pattern + r")\b", terms))
     view = None
     if nutrients or re.search(r"\b(dinh duong|100\s*g|thanh phan)\b", rest):
         view = "composition"
-    # These cards describe the named food. They cannot establish treatment,
-    # a prepared drink's composition, or a comparison with unindexed seafood.
+    # A composition record provides no evidence for treatment or an unindexed recipe.
     remainder = rest.replace("gia tri", "").replace("tat ca", "").replace("ca hai", "")
     medical = re.search(r"\bchữa\b", question.casefold()) or re.search(
         r"\b(tri|chua benh|chua duoc|lieu dung|lieu luong|tieu duong|benh|thuoc|"
         r"thai ky|mang thai|di ung|giam can|giam duong huyet)\b", remainder
     )
+    if not keys.isdisjoint(BASES):
+        bases = {BASES.get(k) for k in keys}
+        # Quantities apply to a single identified food or a shared reference mass.
+        leftover = _MASS.sub(" ", fold_vietnamese(question))
+        remaining = without_food_names(question_key(leftover))
+        invalid_quantity = (
+            len(amounts) > 1 or (grams is not None and (not 0 < grams <= 5000 or bases != {"100g"}))
+            or re.search(r"\b(ml|lit|nua|vai|hai|ba|bon|nam|lang|can|ta|kg|muong|thia)\b|\b\d+\s*ml\b", remaining)
+            or re.search(r"\b(?!1\b)\d+\b", remaining)
+            or re.search(r"[-−/]\s*\d|\d\s*[-–/]\s*\d|\d[.,]\d{3}\s*[gG]", question)
+            or (len(matches) > 1 and grams is not None and not re.search(r"\b(so sanh|moi loai)\b", plain))
+            or (bases == {"100g"} and grams is None
+                and (portion or re.search(r"\b(mot|1) (qua|trai|cu|cai|mieng|o|don|bap)\b", remaining)))
+        )
+        unsupported = _UNSUPPORTED.search(
+            remainder.replace("bot duong", "").replace("ham luong", "")
+        )
+        if medical or invalid_quantity or unsupported or len(keys) > 3 or len(bases) > 1:
+            view = "unavailable"
+        else:
+            view = "composition"
+        return FoodLookup(keys, nutrients, view, grams)
     prepared = re.search(r"\b(nuoc ep|sinh to|kho|luoc|xao|vien nen|phoi|say)\b", rest)
     if view == "composition":
         prepared = prepared or re.search(r"\b(nuoc|canh|nau|vien|bot|sot|ca|fish|hai san)\b", remainder)
-    if medical or prepared:
+    if medical or prepared or (amounts and (len(amounts) != 1 or grams != 100)):
         view = "unavailable"
     return FoodLookup(keys, nutrients, view)

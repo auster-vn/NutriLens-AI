@@ -15,7 +15,9 @@ from app.rag.embeddings import create_embedding_provider
 from app.rag.service import has_prompt_injection_risk, load_documents, source_is_current, validate_metadata
 
 
-async def current_knowledge(session: AsyncSession) -> tuple[str | None, str | None, list[SourceDocument]]:
+async def current_knowledge(
+    session: AsyncSession, food_keys: frozenset[str] = frozenset(),
+) -> tuple[str | None, str | None, list[SourceDocument]]:
     # With no published release the same statement sees the document overrides,
     # including withdrawals. A change on another worker is visible on the next query.
     anchor = select(literal(1).label("singleton")).subquery()
@@ -29,7 +31,7 @@ async def current_knowledge(session: AsyncSession) -> tuple[str | None, str | No
     release_id, version, _ = rows[0]
     if release_id is not None:
         return release_id, version, []
-    return None, None, _approved_sources([document for _, _, document in rows if document is not None])
+    return None, None, _approved_sources([d for _, _, d in rows if d is not None], food_keys)
 
 
 async def collect_approved_sources(session: AsyncSession) -> list[SourceDocument]:
@@ -37,7 +39,9 @@ async def collect_approved_sources(session: AsyncSession) -> list[SourceDocument
     return _approved_sources(documents)
 
 
-def _approved_sources(documents: Sequence[RagDocument]) -> list[SourceDocument]:
+def _approved_sources(
+    documents: Sequence[RagDocument], food_keys: frozenset[str] | None = None,
+) -> list[SourceDocument]:
     sources = {
         document.filename: SourceDocument(
             filename=document.filename,
@@ -46,6 +50,7 @@ def _approved_sources(documents: Sequence[RagDocument]) -> list[SourceDocument]:
             metadata=document.metadata,
         )
         for document in load_documents()
+        if food_keys is None or not document.metadata.get("food_key") or document.metadata["food_key"] in food_keys
     }
     for document in documents:
         if document.status in {"withdrawn", "retired"}:
@@ -296,11 +301,13 @@ async def active_release(session: AsyncSession) -> RagRelease | None:
 
 
 async def indexed_chunks(
-    session: AsyncSession, release_id: str, *, food_keys: frozenset[str] = frozenset(),
+    session: AsyncSession, release_id: str, *, food_keys: frozenset[str] | None = None,
 ) -> list[IndexedChunk]:
     query = select(RagChunk).where(RagChunk.release_id == release_id)
     if food_keys:
         query = query.where(RagChunk.metadata_json["food_key"].as_string().in_(sorted(food_keys)))
+    elif food_keys is not None:
+        query = query.where(RagChunk.metadata_json["food_key"].as_string().is_(None))
     result = await session.execute(query.order_by(RagChunk.source_filename, RagChunk.chunk_index))
     return [
         IndexedChunk(

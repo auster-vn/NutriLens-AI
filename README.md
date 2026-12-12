@@ -81,6 +81,12 @@ flowchart TD
 
 **Phiên bản tri thức.** Khi có bản đã xuất bản trong cơ sở dữ liệu, chat dùng bản đó. Khi chưa có, chat dựng chỉ mục từ các tài liệu hợp lệ đi kèm ứng dụng. Nếu hệ thống đang phục vụ một bản đã xuất bản, cần tạo và công bố bản tri thức mới để đưa thay đổi Markdown trong Git vào chat. [Vận hành và khôi phục](docs/RAG_RUNBOOK.md)
 
+## Món Việt và khẩu phần
+
+Thử hỏi “Một tô phở bò bao nhiêu calo?”, “150 g ức gà sống có bao nhiêu đạm?” hoặc “Ăn chay lấy đạm từ đâu?”. NutriLens phân biệt phần mẫu của từng món với số liệu trên 100 g ăn được. Khi bạn ghi khối lượng, chat tính từ bảng gốc và giữ nguyên số liệu nguồn trong trích dẫn. Với món có nhiều phiên bản, chat ghi tên từng mẫu.
+
+[Bảng dữ liệu và cách kiểm tra](docs/FOOD_TABLES.md) gồm 550 phần món, 656 bản ghi trên 100 g và 12 hướng dẫn phối bữa, chọn thực phẩm và vi chất. Đây là số liệu tham khảo. Khẩu phần thực tế và công thức ở mỗi quán có thể khác.
+
 ## Bổ sung dữ liệu và kiểm thử RAG
 
 1. Thêm tài liệu Markdown vào [kho tri thức](apps/api/data/nutrition_knowledge). Ghi cơ quan phát hành, URL nguồn, thời hạn hiệu lực và người phụ trách rà soát. Với thực phẩm mới, dùng chung `food_key` cho các nguồn cùng thực phẩm và khai báo các tên gọi trong [bộ nhận diện thực phẩm](apps/api/app/rag/food_lookup.py). [Ví dụ nguồn nhận diện](apps/api/data/nutrition_knowledge/diep_ca_identity.md) · [Ví dụ nguồn định lượng](apps/api/data/nutrition_knowledge/diep_ca_composition.md)

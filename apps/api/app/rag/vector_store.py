@@ -69,8 +69,8 @@ class SqlAlchemyCandidateStore:
         query_embedding: list[float],
         limit: int,
     ) -> list[IndexedChunk]:
-        del query, query_embedding, limit
-        return await indexed_chunks(session, release_id)
+        del query_embedding, limit
+        return await indexed_chunks(session, release_id, food_keys=food_lookup(query).keys)
 
 
 class PgvectorCandidateStore:

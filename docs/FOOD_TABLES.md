@@ -1,0 +1,38 @@
+# Dữ liệu món ăn và khẩu phần
+
+## Phạm vi bản tháng 12/2026
+
+| Nguồn | Đơn vị sử dụng | Số bản ghi |
+|---|---|---:|
+| [Viện Dinh dưỡng, món ăn](https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-mon-an) | Một phần mẫu theo mã VPF hoặc SFF | 550 |
+| [Viện Dinh dưỡng, thực phẩm](https://viendinhduong.vn/vi/cong-cu-va-tien-ich/gia-tri-dinh-duong-thuc-pham) | 100 g phần ăn được, theo đúng trạng thái ghi trong tên | 655 |
+| [USDA SR28, NDB 20045, trang 325](https://www.ars.usda.gov/ARSUserFiles/80400535/Data/SR/SR28/reports/sr28fg20.pdf#page=325) | 100 g cơm trắng hạt dài đã nấu từ gạo tăng cường vi chất | 1 |
+
+Các mã có thể chỉ cùng tên món nhưng khác mẫu hoặc đơn vị. Tổng cộng có 10.686 giá trị số trong 1.206 bản ghi. Trang tra cứu Viện Dinh dưỡng dùng chung URL cho nhiều món. Nhập mã in trong tiêu đề trích dẫn để kiểm tra từng mẫu.
+
+Ngoài bảng số liệu, 12 bài hướng dẫn tiếng Việt trong [kho tri thức](../apps/api/data/nutrition_knowledge) có tên bắt đầu bằng `guide_`. Nguồn gồm [WHO về chế độ ăn](https://www.who.int/news-room/fact-sheets/detail/healthy-diet), [WHO về natri](https://www.who.int/news-room/fact-sheets/detail/sodium-reduction), [Health Canada về phối bữa](https://www.canada.ca/en/health-canada/services/food-guide/eating-support/cooking/make-healthy-meals-plate.html), [Health Canada về chất đạm](https://www.canada.ca/en/health-canada/services/food-guide/explore/healthy-eating-recommendations/eat-variety/eat-proteins.html) và NIH về [sắt](https://ods.od.nih.gov/factsheets/Iron-Consumer/), [canxi](https://ods.od.nih.gov/factsheets/Calcium-Consumer/) và [vitamin D](https://ods.od.nih.gov/factsheets/VitaminD-Consumer/). Ví dụ phối món là minh họa cho hướng dẫn chung. Dữ liệu chưa qua thẩm định lâm sàng độc lập.
+
+## Nguyên tắc sử dụng
+
+- Câu “phở bò” có hai mẫu bình dân, chín và tái. “Phở bò tái chín” có mã riêng. “100 g phở bò tái” tra bảng thực phẩm. Không tự suy ra khối lượng của tô, quả, cốc hoặc số miếng.
+- Chỉ nhân với khối lượng chia 100 khi có giá trị trên 100 g và một khối lượng rõ ràng. Chênh lệch giữa hai mẫu chỉ diễn tả hai mẫu được dẫn nguồn. Chỉ số trên một phần khác với mật độ dinh dưỡng.
+- Trích dẫn giữ số gốc. Giá trị quy đổi làm tròn tới hai chữ số thập phân. Các cột đạm, béo, carbohydrate, xơ dùng g. Năng lượng dùng kcal. Natri, kali, canxi, sắt, kẽm, vitamin C và cholesterol dùng mg. Carbohydrate và đường tổng số là hai trường riêng.
+- Ô trống có thể do thiếu dữ liệu, giá trị bằng 0 chưa xác minh hoặc đơn vị không khớp. Tránh suy diễn món không có chất đó. Bảng không xác nhận dị ứng hoặc chỉ định điều trị.
+- Trạng thái approved cho phép truy xuất sau kiểm tra kỹ thuật. Các bản ghi mới có thời hạn tới trước 12/03/2027 UTC. Kiểm tra lại nguồn và lịch sử thay đổi trước khi gia hạn.
+
+## Cập nhật có kiểm soát
+
+Trình nạp dùng dữ liệu số chọn lọc từ hai bảng công khai. Không tải dữ liệu bên ngoài khi trả lời chat. Để đối chiếu bản mới, chạy từ thư mục gốc với Python 3.13.
+
+```bash
+curl -fLsS 'https://viendinhduong.vn/api/fe/foodNatunal/getPageFoodData?page=1&pageSize=1000' -o foods.json
+curl -fLsS 'https://viendinhduong.vn/api/fe/tool/getPageFoodData?page=1&pageSize=1000' -o dishes1.json
+curl -fLsS 'https://viendinhduong.vn/api/fe/tool/getPageFoodData?page=2&pageSize=1000' -o dishes2.json
+python tools/import_nin.py foods.json dishes1.json dishes2.json
+git diff -- apps/api/data/food_tables/nin.csv
+pytest -q tests/test_food_tables.py tests/test_vietnamese_foods.py
+```
+
+Lần nạp này chọn 1.241 trong 1.945 hàng đầu vào theo mã và tên. Trình nạp loại 36 hàng không đạt kiểm tra năng lượng và thành phần. Điểm kiểm tra là chênh lệch giữa kcal công bố và ước lượng 4 kcal/g đạm, 4 kcal/g carbohydrate, 9 kcal/g chất béo. Ngưỡng kỹ thuật là giá trị lớn hơn giữa 8 kcal và 16% năng lượng công bố. Đây chỉ là cách phát hiện bất thường. Không sửa số liệu gốc theo phép tính này.
+
+SHA-256 của [CSV đã nạp](../apps/api/data/food_tables/nin.csv) là `da417a71b19b1c3ac7e01e50a5cf9d43a6f5049131ab087d32342bce84e7bd37`. Dữ liệu trực tuyến có thể thay đổi. Kiểm tra số trang, mã, đơn vị, tên đồng nghĩa và các hàng thay đổi trước khi phát hành. Mỗi mã được chuyển thành một nguồn có thể thu hồi độc lập. Với cơ sở dữ liệu đã có bản công bố, thực hiện [quy trình xuất bản và khôi phục](RAG_RUNBOOK.md).

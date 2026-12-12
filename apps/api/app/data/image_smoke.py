@@ -18,7 +18,7 @@ from app.products.label_ocr.benchmark import DEFAULT_DATASET, evaluate_label_pip
 from app.products.label_worker import process_next
 from app.rag.pipeline import active_release, rollback_release
 from app.rag.release_control import KnowledgeReleaseControl
-from app.rag.runtime import retrieve
+from app.rag.runtime import answer_with_retrieval, retrieve
 
 
 async def smoke():
@@ -52,6 +52,9 @@ async def smoke():
         ctx = await retrieve(session, "Đường trong thực phẩm là gì?")
         if not ctx.hits or ctx.strategy != "hybrid_release:postgres_pgvector":
             raise RuntimeError("No grounded pgvector retrieval after rollback")
+        serving = await answer_with_retrieval(session, "150g ức gà có bao nhiêu đạm?")
+        if "34,29 g đạm" not in serving.answer or not serving.citations:
+            raise RuntimeError("The packaged food table failed the post-rollback portion check")
         start = perf_counter()
         evaluation = await evaluate_label_pipeline(session)
         runtime = [c["runtime_ocr"]["tesseract"] for c in evaluation.case_results if c.get("runtime_ocr")]
