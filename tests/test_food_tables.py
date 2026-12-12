@@ -80,3 +80,14 @@ async def test_table_and_guidance_answers(rag_session, published):
     await withdraw_document("bundled-nin_7089.md", session=rag_session)
     missing = await answer_with_retrieval(rag_session, "150g ức gà có bao nhiêu đạm?")
     assert missing.abstained and not missing.citations
+
+
+async def test_food_names_do_not_override_methods_or_additive_verbs(rag_session):
+    for question, source in [
+        ("Chat tao ngot la phu gia gi?", "food_additives.md"),
+        ("Trứng luộc và trứng chiên khác nhau thế nào?", "eggs_and_health.md"),
+        ("100g tao tay bao nhieu calo?", "nin_5051.md"),
+        ("Trứng luộc có bao nhiêu đạm?", "nin_vpf_000377.md"),
+    ]:
+        answer = await answer_with_retrieval(rag_session, question)
+        assert source in {c.source for c in answer.citations}, (question, answer.answer)

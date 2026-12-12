@@ -100,7 +100,11 @@ _UNSUPPORTED = re.compile(
 def _plain(question: str) -> str:
     plain = question_key(re.sub(r"\b(cảm|cấm|cầm|tạo|ơi|buổi|chuỗi|ôi|ói|tảo)\b", " ", question.casefold()))
     # 'Buổi sáng', 'cảm', 'tạo' and 'ơi' are not fruit names.
-    plain = re.sub(r"\bbuoi (?=sang|trua|chieu|toi|an)\b|\b(cam on|cam giac|tao ra|tao nen|ban oi)\b", " ", plain)
+    plain = re.sub(
+        r"\bbuoi (?=sang|trua|chieu|toi|an)\b|\b(cam on|cam giac|ban oi)\b"
+        r"|\btao (?=ra|nen|mau|ngot|mui|huong|vi|bot|dac|dong|hinh|khoi)\b",
+        " ", plain,
+    )
     return " ".join(plain.split())
 
 
@@ -113,9 +117,20 @@ def food_lookup(question: str) -> FoodLookup:
         r"\b(com tam|goi cuon|ca phe sua da|tra sua|(?:bun|pho|banh mi|chao|xoi|hu tieu|com) \w+)\b", plain
     ):
         return FoodLookup(frozenset({"unknown_dish"}), frozenset(), "unavailable")
-    # Generic questions on fish and omega-3 still use the seafood reference.
-    if not matches or (re.search(r"\bomega 3\b", plain) and {m[0] for m in matches} == {"ca hoi"}
-                       and not re.search(r"\b(bao nhieu|mg|gam|\d+g?|lieu)\b", plain.replace("omega 3", ""))):
+    if not matches:
+        return FoodLookup(frozenset(), frozenset(), None)
+    # Preparation advice and broad omega-3 questions require explanatory sources.
+    # Keep amounts, specific nutrient requests and product labels on their own routes.
+    general = not re.search(
+        r"\b(bao nhieu|mg|gam|\d+g?|lieu|calo|kcal|dam|protein|natri|dinh duong|chat beo|"
+        r"barcode|nhan|san pham|goi|hop|benh|di ung|thuoc|chua benh)\b", plain.replace("omega 3", "")
+    )
+    named = {m[0] for m in matches}
+    if general and (
+        (named == {"ca hoi"} and re.search(r"\bomega 3\b", plain))
+        or (all(name.startswith("trung ") for name in named)
+            and re.search(r"\b(khac|so sanh|nen an|cach che bien|tot hon|tot khong)\b", plain))
+    ):
         return FoodLookup(frozenset(), frozenset(), None)
     amounts = _MASS.findall(fold_vietnamese(question))
     grams = None
