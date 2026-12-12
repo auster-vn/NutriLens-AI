@@ -2,23 +2,36 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Fragment, useState } from "react";
+import { Fragment, useRef } from "react";
 import {
-  BarChart3, MessagesSquare, Columns2, Heart, LayoutDashboard, LogIn, LogOut, Menu, X, ChevronRight,
-  PackageOpen, ScanLine, Soup, User, Sprout
+  BarChart3,
+  MessagesSquare,
+  Columns2,
+  Heart,
+  LayoutDashboard,
+  LogIn,
+  LogOut,
+  Menu,
+  X,
+  ChevronRight,
+  PackageOpen,
+  ScanLine,
+  Soup,
+  User,
+  Sprout,
 } from "lucide-react";
 import { ThemePicker } from "./ThemePicker";
 import { useAuth } from "./AuthProvider";
 
 const nav = [
-  { href: "/",             label: "Tổng quan",   icon: LayoutDashboard },
-  { href: "/scan",         label: "Quét mã",     icon: ScanLine },
-  { href: "/compare",      label: "So sánh",     icon: Columns2 },
-  { href: "/chat",         label: "Chat AI",     icon: MessagesSquare },
-  { href: "/pantry",       label: "Tủ đồ",      icon: PackageOpen },
-  { href: "/favorites",    label: "Yêu thích",   icon: Heart },
-  { href: "/meal-planner", label: "Bữa ăn",      icon: Soup },
-  { href: "/profile",      label: "Hồ sơ",      icon: User },
+  { href: "/", label: "Tổng quan", icon: LayoutDashboard },
+  { href: "/scan", label: "Quét mã", icon: ScanLine },
+  { href: "/compare", label: "So sánh", icon: Columns2 },
+  { href: "/chat", label: "Chat AI", icon: MessagesSquare },
+  { href: "/pantry", label: "Tủ đồ", icon: PackageOpen },
+  { href: "/favorites", label: "Yêu thích", icon: Heart },
+  { href: "/meal-planner", label: "Bữa ăn", icon: Soup },
+  { href: "/profile", label: "Hồ sơ", icon: User },
 ];
 
 const protectedRoutes = ["/pantry", "/favorites", "/meal-planner", "/profile"];
@@ -33,24 +46,34 @@ const mobileMore = nav.filter((item) => !mobileTabs.some((tab) => tab.href === i
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { user, loading, logout } = useAuth();
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const menu = useRef<HTMLDialogElement>(null);
   if (pathname.startsWith("/admin")) {
-    return <div className="admin-workspace">
-      <header className="admin-topbar">
-        <Link href="/admin" className="admin-brand"><BarChart3 size={18} />NutriLens Control Plane</Link>
-        <div className="admin-topbar-actions"><span>Knowledge & Data Operations</span><ThemePicker /><Link href="/" className="button secondary">Về ứng dụng</Link></div>
-      </header>
-      <main className="admin-main">{children}</main>
-    </div>;
+    return (
+      <div className="admin-workspace">
+        <header className="admin-topbar">
+          <Link href="/admin" className="admin-brand">
+            <BarChart3 size={18} />
+            NutriLens Control Plane
+          </Link>
+          <div className="admin-topbar-actions">
+            <span>Knowledge & Data Operations</span>
+            <ThemePicker />
+            <Link href="/" className="button secondary">
+              Về ứng dụng
+            </Link>
+          </div>
+        </header>
+        <main className="admin-main">{children}</main>
+      </div>
+    );
   }
   const protectedRoute = protectedRoutes.some((r) => pathname.startsWith(r));
 
-  const initials = user?.display_name
-    ? user.display_name.slice(0, 2).toUpperCase()
-    : "?";
+  const initials = user?.display_name ? user.display_name.slice(0, 2).toUpperCase() : "?";
 
-  const currentPage = nav.find((item) => item.href === pathname)?.label
-    ?? (pathname.startsWith("/product/") ? "Chi tiết sản phẩm" : "Tài khoản");
+  const currentPage =
+    nav.find((item) => item.href === pathname)?.label ??
+    (pathname.startsWith("/product/") ? "Chi tiết sản phẩm" : "Tài khoản");
 
   return (
     <>
@@ -65,13 +88,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <nav aria-label="Chức năng">
           {nav.map((item) => {
             const Icon = item.icon;
-            const active =
-              item.href === "/"
-                ? pathname === "/"
-                : pathname.startsWith(item.href);
+            const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
             return (
               <Fragment key={item.href}>
-                {item.href === "/" && <span className="nav-section-label">Không gian làm việc</span>}
+                {item.href === "/" && <span className="nav-section-label">Tra cứu</span>}
                 {item.href === "/pantry" && <span className="nav-section-label">Cá nhân</span>}
                 <Link
                   aria-current={active ? "page" : undefined}
@@ -95,30 +115,48 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <strong>{user.display_name}</strong>
                 <span>{user.email}</span>
               </div>
-              <button
-                className="icon-button"
-                title="Đăng xuất"
-                onClick={() => void logout()}
-              >
+              <button className="icon-button" title="Đăng xuất" onClick={() => void logout()}>
                 <LogOut size={15} />
               </button>
             </>
           ) : (
             <Link href="/auth" className="account-link">
-              <span className="guest-avatar"><User size={17} /></span>
-              <span>Đăng nhập</span><ChevronRight className="account-chevron" size={15} />
+              <span className="guest-avatar">
+                <User size={17} />
+              </span>
+              <span>Đăng nhập</span>
+              <ChevronRight className="account-chevron" size={15} />
             </Link>
           )}
         </div>
       </aside>
 
       <header className="workspace-bar mobile-header">
-        <div className="breadcrumb"><Sprout size={15} /><span>Không gian làm việc</span><ChevronRight size={13} /><strong>{currentPage}</strong></div>
+        <div className="breadcrumb">
+          <Link href="/">NutriLens</Link>
+          <ChevronRight size={13} />
+          <strong>{currentPage}</strong>
+        </div>
         <Link href="/" className="mobile-brand" aria-label="NutriLens - Tổng quan">
-          <span className="brand-icon"><Sprout size={21} aria-hidden /></span>
+          <span className="brand-icon">
+            <Sprout size={21} aria-hidden />
+          </span>
           <span>NutriLens</span>
         </Link>
-        <div className="bar-actions"><ThemePicker /><div className="mobile-account">{user ? <Link href="/profile" className="mobile-avatar" aria-label="Mở hồ sơ">{initials}</Link> : <Link href="/auth" className="icon-button" aria-label="Đăng nhập"><LogIn size={17} /></Link>}</div></div>
+        <div className="bar-actions">
+          <ThemePicker />
+          <div className="mobile-account">
+            {user ? (
+              <Link href="/profile" className="mobile-avatar" aria-label="Mở hồ sơ">
+                {initials}
+              </Link>
+            ) : (
+              <Link href="/auth" className="icon-button" aria-label="Đăng nhập">
+                <LogIn size={17} />
+              </Link>
+            )}
+          </div>
+        </div>
       </header>
 
       <main className="shell">
@@ -128,9 +166,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <section className="auth-gate animate-fade-in">
             <User size={32} strokeWidth={1.5} />
             <h1>Đăng nhập để tiếp tục</h1>
-            <p className="muted">
-              Dữ liệu dinh dưỡng cá nhân được lưu trữ theo từng tài khoản.
-            </p>
+            <p className="muted">Dữ liệu dinh dưỡng cá nhân được lưu trữ theo từng tài khoản.</p>
             <Link href="/auth" className="button">
               <LogIn size={16} />
               Tiếp tục
@@ -138,33 +174,108 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </section>
         ) : null}
 
-        {(!protectedRoute || (!loading && user)) ? children : null}
+        {!protectedRoute || (!loading && user) ? children : null}
       </main>
 
       <nav className="mobile-bottom-nav" aria-label="Điều hướng chính">
         {mobileTabs.map((item) => {
           const Icon = item.icon;
           const active = item.href === "/" ? pathname === "/" : pathname.startsWith(item.href);
-          return <Link key={item.href} href={item.href} className={active ? "active" : ""} aria-current={active ? "page" : undefined}><Icon size={21} /><span>{item.label}</span></Link>;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className={active ? "active" : ""}
+              aria-current={active ? "page" : undefined}
+            >
+              <Icon size={21} />
+              <span>{item.label}</span>
+            </Link>
+          );
         })}
-        <button type="button" className={mobileMenuOpen ? "active" : ""} onClick={() => setMobileMenuOpen((open) => !open)} aria-expanded={mobileMenuOpen} aria-controls="mobile-more-menu"><Menu size={21} /><span>Thêm</span></button>
+        <button
+          type="button"
+          className={mobileMore.some((item) => item.href === pathname) ? "active" : ""}
+          onClick={() => menu.current?.showModal()}
+          aria-haspopup="dialog"
+          aria-controls="mobile-more-menu"
+        >
+          <Menu size={21} />
+          <span>Thêm</span>
+        </button>
       </nav>
-
-      {mobileMenuOpen ? <div className="mobile-sheet-layer" role="presentation" onClick={() => setMobileMenuOpen(false)}>
-        <section id="mobile-more-menu" className="mobile-sheet" role="dialog" aria-modal="true" aria-label="Điều hướng bổ sung" onClick={(event) => event.stopPropagation()}>
-          <div className="mobile-sheet-heading"><div><p className="eyebrow">Không gian làm việc</p><h2>Thêm chức năng</h2></div><button className="icon-button" onClick={() => setMobileMenuOpen(false)} aria-label="Đóng menu"><X size={18} /></button></div>
-          <div className="mobile-menu-grid">{mobileMore.map((item) => { const Icon = item.icon; return <Link key={item.href} href={item.href} onClick={() => setMobileMenuOpen(false)}><span><Icon size={20} /></span><strong>{item.label}</strong></Link>; })}</div>
-          <div className="mobile-account-row">{user ? <><div className="mobile-avatar">{initials}</div><div><strong>{user.display_name}</strong><small>{user.email}</small></div><button className="button secondary" onClick={() => void logout()}><LogOut size={16} />Đăng xuất</button></> : <Link href="/auth" className="button"><LogIn size={16} />Đăng nhập</Link>}</div>
-        </section>
-      </div> : null}
+      <dialog
+        ref={menu}
+        className="mobile-dialog"
+        id="mobile-more-menu"
+        aria-label="Điều hướng bổ sung"
+        onClick={(event) => {
+          if (event.target === event.currentTarget) menu.current?.close();
+        }}
+      >
+        <div className="mobile-sheet">
+          <div className="mobile-sheet-heading">
+            <div>
+              <h2>Thêm chức năng</h2>
+            </div>
+            <button className="icon-button" onClick={() => menu.current?.close()} aria-label="Đóng menu">
+              <X size={18} />
+            </button>
+          </div>
+          <div className="mobile-menu-grid">
+            {mobileMore.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link key={item.href} href={item.href} onClick={() => menu.current?.close()}>
+                  <span>
+                    <Icon size={20} />
+                  </span>
+                  <strong>{item.label}</strong>
+                </Link>
+              );
+            })}
+          </div>
+          <div className="mobile-account-row">
+            {user ? (
+              <>
+                <div className="mobile-avatar">{initials}</div>
+                <div>
+                  <strong>{user.display_name}</strong>
+                  <small>{user.email}</small>
+                </div>
+                <button
+                  className="button secondary"
+                  onClick={() => {
+                    menu.current?.close();
+                    void logout();
+                  }}
+                >
+                  <LogOut size={16} />
+                  Đăng xuất
+                </button>
+              </>
+            ) : (
+              <Link href="/auth" onClick={() => menu.current?.close()} className="button">
+                <LogIn size={16} />
+                Đăng nhập
+              </Link>
+            )}
+          </div>
+        </div>
+      </dialog>
     </>
   );
 }
 
 function WorkspaceSkeleton() {
-  return <div className="page workspace-skeleton" aria-label="Đang tải dữ liệu tài khoản" aria-busy="true">
-    <div className="skeleton-line wide" />
-    <div className="skeleton-line medium" />
-    <section className="card skeleton-card"><div className="skeleton-line short" /><div className="skeleton-block" /></section>
-  </div>;
+  return (
+    <div className="page workspace-skeleton" aria-label="Đang tải dữ liệu tài khoản" aria-busy="true">
+      <div className="skeleton-line wide" />
+      <div className="skeleton-line medium" />
+      <section className="card skeleton-card">
+        <div className="skeleton-line short" />
+        <div className="skeleton-block" />
+      </section>
+    </div>
+  );
 }

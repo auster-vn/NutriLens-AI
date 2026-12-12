@@ -61,11 +61,11 @@ export function ComparePanel() {
         <div className="toolbar" style={{ gap: 12 }}>
           <label className="field" style={{ flex: "1 1 180px" }}>
             <span>Mã vạch sản phẩm A</span>
-            <input value={barcodeA} onChange={(e) => { setBarcodeA(e.target.value); setVersionA(null); }} placeholder="e.g. 737628064502" />
+            <input value={barcodeA} onChange={(e) => { setBarcodeA(e.target.value); setVersionA(null); }} placeholder="Ví dụ 737628064502" />
           </label>
           <label className="field" style={{ flex: "1 1 180px" }}>
             <span>Mã vạch sản phẩm B</span>
-            <input value={barcodeB} onChange={(e) => setBarcodeB(e.target.value)} placeholder="e.g. 3017620422003" />
+            <input value={barcodeB} onChange={(e) => setBarcodeB(e.target.value)} placeholder="Ví dụ 3017620422003" />
           </label>
           <label className="field" style={{ flex: "0 1 180px" }}>
             <span>Mục tiêu</span>
@@ -88,7 +88,7 @@ export function ComparePanel() {
       {result ? (
         <>
           <section className="card">
-            <p className="eyebrow">Phân tích AI</p>
+            <p className="eyebrow">Kết quả so sánh</p>
             <h2 style={{ marginBottom: 8 }}>Khuyến nghị</h2>
             <p style={{ fontSize: 14, lineHeight: 1.7, color: "var(--ink-2)" }}>{result.recommendation}</p>
             <div style={{ marginTop: 16 }}>
@@ -97,7 +97,7 @@ export function ComparePanel() {
                 mode="compare"
               />
             </div>
-            <table className="table" style={{ marginTop: 16 }}>
+            <div className="table-wrap"><table className="table" style={{ marginTop: 16 }}>
               <thead>
                 <tr>
                   <th>Chỉ số</th>
@@ -114,7 +114,7 @@ export function ComparePanel() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </section>
           <div className="grid two">
             <div>

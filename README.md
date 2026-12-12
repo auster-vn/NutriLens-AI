@@ -119,3 +119,5 @@ Trên Render, đặt `NUTRILENS_ENVIRONMENT=production`, cấu hình `NUTRILENS_
 | [tools](tools) · [data/benchmarks](data/benchmarks) | Công cụ huấn luyện bộ xếp hạng, hiệu chỉnh OCR và dữ liệu đánh giá nhãn. [Quy trình lưu phiên huấn luyện](.github/workflows/training.yml) |
 | [infra/migrations](infra/migrations) · [analytics](analytics) | Lược đồ PostgreSQL, chỉ mục pgvector và mô hình phân tích dbt. |
 | [docs](docs) | [Kiến trúc hệ thống](docs/ARCHITECTURE.md), [nền tảng dữ liệu](docs/DATA_PLATFORM.md) và hướng dẫn vận hành. |
+
+Ảnh diếp cá trên trang chủ do Dinkum chụp tại Parc floral, được cung cấp theo CC0 và chuyển sang WebP. [Ảnh gốc trên Wikimedia Commons](https://commons.wikimedia.org/wiki/File:Houttuynia_cordata_-_Parc_floral_2.JPG)

@@ -33,28 +33,40 @@ export function ScanHistoryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
   }, [refreshKey, user]);
 
   if (!user) {
-    return <section className="card empty-state">Sign in to keep a private scan history and build dashboard insights.</section>;
+    return (
+      <p className="history-login">
+        <Link href="/auth">Đăng nhập</Link> để lưu và xem lại các sản phẩm bạn đã quét.
+      </p>
+    );
   }
 
   return (
-    <section className="card">
+    <section>
       <div className="toolbar" style={{ justifyContent: "space-between" }}>
-        <h2>Recent scans</h2>
-        <button className="button secondary" onClick={load}><RefreshCw size={16} />Refresh</button>
+        <button className="button secondary" onClick={load}>
+          <RefreshCw size={16} />
+          Làm mới
+        </button>
       </div>
       <ul className="list">
         {items.map((item) => (
           <li key={item.id}>
             <Link className="product-cell" href={`/product/${item.barcode}`}>
-              {item.image_url ? <Image src={item.image_url} alt={item.product_name ?? item.barcode} width={42} height={42} /> : <div className="thumb-placeholder" />}
+              {item.image_url ? (
+                <Image src={item.image_url} alt={item.product_name ?? item.barcode} width={42} height={42} />
+              ) : (
+                <div className="thumb-placeholder" />
+              )}
               <span>
                 <strong>{item.product_name ?? item.barcode}</strong>
-                <span className="muted">{item.brand ?? item.barcode} · score {item.score ?? "n/a"}</span>
+                <span className="muted">
+                  {item.brand ?? item.barcode} · Điểm {item.score ?? "chưa có"}
+                </span>
               </span>
             </Link>
           </li>
         ))}
-        {!items.length ? <li className="muted">No scans yet.</li> : null}
+        {!items.length ? <li className="muted">Sản phẩm sẽ xuất hiện ở đây sau lần quét đầu tiên.</li> : null}
       </ul>
     </section>
   );

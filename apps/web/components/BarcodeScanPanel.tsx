@@ -2,8 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 
-
-import { Search, Video, VideoOff, Camera, History, ImageUp } from "lucide-react";
+import { Search, Video, VideoOff, ScanBarcode, History, ImageUp } from "lucide-react";
 import Link from "next/link";
 import { ApiError, apiFetch, toUserMessage, type ProductWithScore } from "@/lib/api";
 import { ProductLabelRecovery } from "./ProductLabelRecovery";
@@ -14,7 +13,7 @@ export function BarcodeScanPanel() {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const controlsRef = useRef<{ stop: () => void } | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
-  const [barcode, setBarcode] = useState("737628064502");
+  const [barcode, setBarcode] = useState("");
   const [barcodeFormat, setBarcodeFormat] = useState<string | null>(null);
   const [result, setResult] = useState<ProductWithScore | null>(null);
   const [loading, setLoading] = useState(false);
@@ -25,7 +24,14 @@ export function BarcodeScanPanel() {
   const [missingBarcode, setMissingBarcode] = useState<string | null>(null);
   const lookupId = useRef(0);
 
-  useEffect(() => () => controlsRef.current?.stop(), []);
+  const cameraRequest = useRef(0);
+  useEffect(
+    () => () => {
+      cameraRequest.current++;
+      controlsRef.current?.stop();
+    },
+    [],
+  );
 
   useEffect(() => {
     const pending = sessionStorage.getItem("nutrilens.labelBarcode");
@@ -61,11 +67,16 @@ export function BarcodeScanPanel() {
 
   async function startCamera() {
     setError(null);
+    const request = ++cameraRequest.current;
     setScanning(true);
     try {
-      const [{ BrowserMultiFormatReader }, { BarcodeFormat }] = await Promise.all([import("@zxing/browser"), import("@zxing/library")]);
+      const [{ BrowserMultiFormatReader }, { BarcodeFormat }] = await Promise.all([
+        import("@zxing/browser"),
+        import("@zxing/library"),
+      ]);
       const reader = new BrowserMultiFormatReader();
-      controlsRef.current = await reader.decodeFromConstraints(
+      if (request !== cameraRequest.current || !videoRef.current) return;
+      const controls = await reader.decodeFromConstraints(
         {
           audio: false,
           video: {
@@ -75,21 +86,25 @@ export function BarcodeScanPanel() {
           },
         },
         videoRef.current!,
-        (scanResult) => {
-          if (scanResult) {
+        (scanResult, _error, active) => {
+          if (scanResult && request === cameraRequest.current) {
             const code = scanResult.getText();
             const format = BarcodeFormat[scanResult.getBarcodeFormat()];
             setBarcode(code);
             setBarcodeFormat(format);
-            controlsRef.current?.stop();
+            cameraRequest.current++;
+            active.stop();
             setScanning(false);
             void lookup(code, format);
           }
-        }
+        },
       );
-    } catch (err) {
+      if (request !== cameraRequest.current) controls.stop();
+      else controlsRef.current = controls;
+    } catch {
+      if (request !== cameraRequest.current) return;
       setScanning(false);
-      setError(toUserMessage(err, "Camera không khả dụng trên thiết bị này."));
+      setError("Chưa mở được camera. Hãy kiểm tra quyền truy cập, chọn ảnh hoặc nhập mã vạch.");
     }
   }
 
@@ -112,7 +127,10 @@ export function BarcodeScanPanel() {
         bitmap.close();
       }
 
-      const [{ BrowserMultiFormatReader }, { BarcodeFormat }] = await Promise.all([import("@zxing/browser"), import("@zxing/library")]);
+      const [{ BrowserMultiFormatReader }, { BarcodeFormat }] = await Promise.all([
+        import("@zxing/browser"),
+        import("@zxing/library"),
+      ]);
       const decoded = new BrowserMultiFormatReader().decodeFromCanvas(canvas);
       const code = decoded.getText();
       const format = BarcodeFormat[decoded.getBarcodeFormat()];
@@ -120,7 +138,7 @@ export function BarcodeScanPanel() {
       setBarcodeFormat(format);
       await lookup(code, format);
     } catch (err) {
-      setError(toUserMessage(err, "Không tìm thấy barcode rõ nét trong ảnh. Hãy chụp gần hơn và đủ sáng."));
+      setError(toUserMessage(err, "Không tìm thấy mã vạch rõ nét trong ảnh. Hãy chụp gần hơn và đủ sáng."));
     } finally {
       setDecodingImage(false);
       if (imageInputRef.current) imageInputRef.current.value = "";
@@ -128,74 +146,69 @@ export function BarcodeScanPanel() {
   }
 
   function stopCamera() {
+    cameraRequest.current++;
     controlsRef.current?.stop();
     setScanning(false);
   }
 
   return (
-    <div className="page animate-slide-up">
-      {/* Header */}
-      <div className="header">
-        <div>
-          <p className="eyebrow">Máy quét mã vạch</p>
-          <h1>Quét hoặc nhập mã vạch</h1>
-          <p className="muted">
-            Camera quét trực tiếp trên trình duyệt, hoặc nhập thủ công để tra cứu.
-          </p>
-        </div>
-      </div>
+    <div className="page scan-page">
+      <header>
+        <h1>Quét hoặc nhập mã vạch</h1>
+        <p className="muted">Xem thành phần, khẩu phần và các số liệu trên nhãn sản phẩm.</p>
+      </header>
+      <div className="scan-methods">
+        <section className="optical-scan">
+          <ScanBarcode size={54} strokeWidth={1.4} aria-hidden />
+          <h2>Camera hoặc ảnh</h2>
+          <p>Đưa mã vạch vào khung hình hoặc chọn ảnh rõ nét của mã.</p>
+          <div className="camera-feed" hidden={!scanning}>
+            <video ref={videoRef} muted playsInline aria-label="Hình ảnh từ camera" />
+          </div>
+          <div className="scan-actions">
+            <button
+              className="button secondary"
+              type="button"
+              onClick={scanning ? stopCamera : startCamera}
+              disabled={decodingImage || loading}
+            >
+              {scanning ? <VideoOff size={16} /> : <Video size={16} />}
+              {scanning ? "Dừng camera" : "Bật camera"}
+            </button>
 
-      {/* Scanner card */}
-      <section className="card" style={{ display: "grid", gap: 16 }}>
-        {/* Camera viewport */}
-        <div className="camera">
-          <video ref={videoRef} muted playsInline style={{ borderRadius: "var(--r)" }} />
-          {!scanning ? (
-            <div style={{ textAlign: "center", padding: 24 }}>
-              <Camera
-                size={40}
-                strokeWidth={1.2}
-                style={{ color: "var(--muted-2)", marginBottom: 8 }}
-              />
-              <p className="muted" style={{ margin: 0, fontSize: 13 }}>
-                Nhấn &ldquo;Camera&rdquo; để bật camera và quét mã vạch
-              </p>
-            </div>
-          ) : null}
-        </div>
-
-        {/* Toolbar */}
-        <div className="toolbar">
-          <button
-            className="button secondary"
-            type="button"
-            onClick={scanning ? stopCamera : startCamera}
-          >
-            {scanning ? <VideoOff size={16} /> : <Video size={16} />}
-            {scanning ? "Dừng camera" : "Bật camera"}
-          </button>
-
-          <input
-            ref={imageInputRef}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            hidden
-            onChange={(event) => void scanImage(event.target.files?.[0])}
-          />
-          <button
-            className="button secondary"
-            type="button"
-            onClick={() => imageInputRef.current?.click()}
-            disabled={decodingImage || loading}
-          >
-            <ImageUp size={16} />
-            {decodingImage ? "Đang đọc ảnh…" : "Đọc từ ảnh"}
-          </button>
-
-          <label className="field" style={{ flex: "1 1 200px" }}>
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/*"
+              aria-label="Chọn ảnh mã vạch"
+              hidden
+              onChange={(event) => void scanImage(event.target.files?.[0])}
+            />
+            <button
+              className="button secondary"
+              type="button"
+              onClick={() => imageInputRef.current?.click()}
+              disabled={scanning || decodingImage || loading}
+            >
+              <ImageUp size={16} />
+              {decodingImage ? "Đang đọc ảnh…" : "Đọc từ ảnh"}
+            </button>
+          </div>
+        </section>
+        <form
+          className="manual-scan"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (scanning) stopCamera();
+            if (barcode.trim() && !decodingImage && !loading) void lookup(barcode.trim(), barcodeFormat);
+          }}
+        >
+          <h2>Nhập mã trên bao bì</h2>
+          <p>Nhập dãy số in dưới mã vạch hoặc dán liên kết GS1 của sản phẩm.</p>
+          <label className="field">
             <span>Mã vạch</span>
             <input
+              disabled={decodingImage}
               value={barcode}
               onChange={(e) => {
                 lookupId.current++;
@@ -207,32 +220,25 @@ export function BarcodeScanPanel() {
                 setLoading(false);
               }}
               inputMode="text"
-              placeholder="GTIN hoặc GS1 Digital Link..."
+              placeholder="Ví dụ 737628064502"
             />
           </label>
 
-          <button
-            className="button"
-            type="button"
-            onClick={() => lookup(barcode, barcodeFormat)}
-            disabled={loading}
-            style={{ alignSelf: "flex-end" }}
-          >
+          <button className="button" type="submit" disabled={!barcode.trim() || loading || decodingImage}>
             <Search size={16} />
             {loading ? "Đang tìm…" : "Tra cứu"}
           </button>
-        </div>
-
-        <div className="barcode-support-row">
-          {barcodeFormat ? <span className="badge">Đã nhận diện: {barcodeFormat.replaceAll("_", "-")}</span> : null}
-          <span className="muted">Hỗ trợ EAN, UPC, GTIN-14, Code 128/GS1, Data Matrix và GS1 QR.</span>
-        </div>
-
-        {error ? <p className="error">{error}</p> : null}
-      </section>
-
+        </form>
+      </div>
+      {barcodeFormat && <span className="scan-format">Đã nhận diện: {barcodeFormat.replaceAll("_", "-")}</span>}
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
       {missingBarcode ? (
-        <ProductLabelRecovery key={missingBarcode}
+        <ProductLabelRecovery
+          key={missingBarcode}
           barcode={missingBarcode}
           onConfirmed={() => void lookup(missingBarcode, barcodeFormat)}
         />
@@ -243,15 +249,24 @@ export function BarcodeScanPanel() {
         <>
           <section
             className="card toolbar"
-            style={{ justifyContent: "space-between", background: "var(--accent-soft)", borderColor: "var(--line-solid)" }}
+            style={{
+              justifyContent: "space-between",
+              background: "var(--accent-soft)",
+              borderColor: "var(--line-solid)",
+            }}
           >
             <div>
-              <p className="eyebrow" style={{ marginBottom: 2 }}>Quét hoàn tất</p>
+              <p className="eyebrow" style={{ marginBottom: 2 }}>
+                Quét hoàn tất
+              </p>
               <p style={{ margin: 0, fontSize: 13.5, fontWeight: 500, color: "var(--ink-2)" }}>
-                Mở trang chi tiết để xem pantry, so sánh và chat với AI.
+                Xem khẩu phần, so sánh hoặc hỏi về sản phẩm.
               </p>
             </div>
-            <Link className="button" href={`/product/${result.product.barcode}${result.product.version_id ? "?version=" + result.product.version_id : ""}`}>
+            <Link
+              className="button"
+              href={`/product/${result.product.barcode}${result.product.version_id ? "?version=" + result.product.version_id : ""}`}
+            >
               Xem chi tiết
             </Link>
           </section>
@@ -259,9 +274,8 @@ export function BarcodeScanPanel() {
         </>
       ) : null}
 
-      {/* History */}
-      <section className="card">
-        <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 16 }}>
+      <section className="scan-history">
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
           <History size={16} style={{ color: "var(--accent)" }} />
           <h2 style={{ margin: 0 }}>Lịch sử quét</h2>
         </div>
