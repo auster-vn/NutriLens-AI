@@ -160,3 +160,46 @@ test("a generated plan fits a phone, receives focus and clears on edit", async (
   await expect(heading).toHaveCount(0);
   await expect(page.locator(".meal-day")).toHaveCount(0);
 });
+
+test("a slow comparison page hydrates once and restores the URL before accepting input", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  const first = "3017620422003";
+  const path = `/compare?barcode=${first}&goal=high_protein`;
+  await page.route("**/compare?*", async (route) => {
+    if (route.request().resourceType() !== "document") return route.continue();
+    const response = await route.fetch();
+    const html = await response.text();
+    const body = html.replace(/<meta charset="utf-8"[^>]*>/i, "$&\n<!-- Hosting comment -->");
+    expect(body).toContain("Hosting comment");
+    await route.fulfill({ response, body });
+  });
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/*.js*", async (route) => {
+    await ready;
+    await route.continue();
+  });
+  const input = page.locator("#code-a");
+  try {
+    await page.goto(path, { waitUntil: "commit" });
+    await expect(input).toBeDisabled();
+    await expect(page.locator(".compare-form")).toHaveAttribute("inert", "");
+  } finally {
+    release();
+  }
+  await expect(input).toBeEnabled();
+  await expect(input).toHaveValue(first);
+  await expect(page.getByRole("link", { name: "Quét mã B" })).toHaveAttribute(
+    "href",
+    `/scan?barcode=${first}&goal=high_protein&for=b`,
+  );
+  await input.fill("4006381333931");
+  await expect(page.getByRole("link", { name: "Quét mã B" })).toHaveAttribute(
+    "href",
+    /barcode=4006381333931/,
+  );
+  expect(errors).toEqual([]);
+});

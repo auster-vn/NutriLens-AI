@@ -28,7 +28,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="vi" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: `try {
+        {/* The hosting proxy can insert a newline before its comment, which React reads as an extra node. */}
+        <script dangerouslySetInnerHTML={{ __html: `{
+          const gap = document.head.querySelector("meta[charset]")?.nextSibling;
+          if (gap?.nodeType === Node.TEXT_NODE && !gap.textContent.trim()) gap.remove();
+        }
+        try {
           var choice = localStorage.getItem("${themeKey}");
           if (choice === "light" || choice === "dark") document.documentElement.dataset.theme = choice;
         } catch {}` }} />

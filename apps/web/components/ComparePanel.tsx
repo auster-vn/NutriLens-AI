@@ -99,17 +99,20 @@ function ComparisonResult({ result, goal }: { result: CompareResult; goal: strin
 }
 
 export function ComparePanel() {
-  const [pair, setPair] = useState<Comparison>(() => readComparison(""));
+  const [selection, setPair] = useState<Comparison | null>(null);
+  const pair = selection ?? readComparison("");
   const [result, setResult] = useState<CompareResult | null>(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  // Wait for the URL to restore both labels before accepting edits or opening the scanner.
+  const busy = selection === null || loading;
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setPair(readComparison(window.location.search));
   }, []);
 
   async function compare() {
-    if (loading) return;
+    if (busy) return;
     setResult(null);
     const first = pair.a.barcode.trim(),
       second = pair.b.barcode.trim();
@@ -151,7 +154,7 @@ export function ComparePanel() {
           inputMode="numeric"
           required
           value={barcode}
-          disabled={loading}
+          disabled={busy}
           placeholder={side === "a" ? "Sản phẩm thứ nhất" : "Sản phẩm thứ hai"}
           onChange={(event) => setPair({ ...pair, [side]: { barcode: event.target.value, version: null } })}
         />
@@ -174,7 +177,8 @@ export function ComparePanel() {
       </header>
       <form
         className="compare-form"
-        aria-busy={loading}
+        aria-busy={busy}
+        inert={selection === null}
         onSubmit={(e) => {
           e.preventDefault();
           void compare();
@@ -190,7 +194,7 @@ export function ComparePanel() {
           Ưu tiên
           <select
             value={pair.goal}
-            disabled={loading}
+            disabled={busy}
             onChange={(e) => setPair({ ...pair, goal: e.target.value })}
           >
             {goals.map(({ value, label }) => (
@@ -203,7 +207,7 @@ export function ComparePanel() {
         <button
           className="button"
           type="submit"
-          disabled={loading || !pair.a.barcode.trim() || !pair.b.barcode.trim()}
+          disabled={busy || !pair.a.barcode.trim() || !pair.b.barcode.trim()}
         >
           {loading ? "Đang so…" : "So sánh"}
         </button>
