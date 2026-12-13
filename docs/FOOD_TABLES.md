@@ -46,3 +46,19 @@ SHA-256 của [CSV đã nạp](../apps/api/data/food_tables/nin.csv) là `9d5db8
 Đã đối chiếu lại ba trang dữ liệu với mã băm ban đầu. Trên 170 hàng có trường sugars-total, 77 hàng trống, 14 hàng vượt lượng carbohydrate cùng mẫu và 1 hàng thiếu số đối chiếu. Trong 78 ứng viên còn lại, giữ riêng mã 4139 đến khi xác minh trạng thái mẫu rong biển. 77 hàng được nhập theo đúng mã, trường Sugars, total và đơn vị g trên 100 g ăn được. Cộng hàng cơm USDA, bảng có 78 hàng ghi đường tổng số. Không dùng trường này cho đường bổ sung. Đây là đối chiếu kỹ thuật với bản gốc, chưa có thẩm định độc lập. Danh sách 52 giá trị 0 cần kiểm tra ở các trường khác nằm trong bản kê.
 
 Trường hợp cân nhiều món, chỉ cộng hoặc so sánh khi câu hỏi chỉ rõ một chất, khối lượng đứng trước mỗi món và mỗi tên khớp đúng một mẫu trên 100 g. Mỗi mẫu có trích dẫn riêng. Khi hỏi lại lượng ăn, giao diện chỉ chuyển mã món và danh sách chỉ tiêu của lượt đơn gần nhất. Hệ thống truy xuất lại bằng chứng còn hiệu lực.
+
+## Lịch nạp dữ liệu
+
+[Workflow nạp dữ liệu](../.github/workflows/nutrition-sync.yml) chạy trên nhánh main của kho công khai vào phút 02, 07, 12, …, 57 mỗi giờ. GitHub Actions có thể xếp hàng trễ hoặc bỏ lượt khi quá tải. Có thể chạy thủ công từ Actions. Mỗi lượt lấy hai bảng NIN dạng nén, đối chiếu số trang, mã, đơn vị, năng lượng và mã băm. Thiếu trang hoặc mất kết nối sẽ dừng lượt đó. Lượt kế tiếp đọc lại từ nguồn. Khi CSV và bản kê đều khớp, quy trình dừng trước bước cài thư viện, dựng chỉ mục hoặc lưu tệp.
+
+Khi có thay đổi, hệ thống dựng bản nháp RAG trên SQLite tạm, chạy bộ kiểm thử phát hành rồi lưu bảng, bản kê, changes.json và gate.json trong mục Artifacts của lượt chạy trong 3 ngày. Với cùng commit và bản kê, quy trình bỏ qua kết quả đã lưu còn hạn. Xem kỹ các mã bị loại hoặc mất số liệu đường trong lost_sugar. Bản nháp đạt kiểm thử vẫn cần duyệt chênh lệch theo quy trình bên trên. Tác vụ chỉ có quyền đọc mã nguồn, không truy cập cơ sở dữ liệu production hoặc kích hoạt deploy.
+
+Có thể chạy lại từ thư mục gốc với môi trường Python của API. Lệnh đầu chỉ tạo thư mục candidate khi có thay đổi.
+
+```bash
+work=$(mktemp -d)
+python tools/sync_nin.py --output "$work/candidate"
+if test -f "$work/candidate/changes.json"; then
+    python tools/check_nin_draft.py "$work/candidate"
+fi
+```

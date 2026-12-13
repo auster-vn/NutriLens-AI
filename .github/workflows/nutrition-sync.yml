@@ -1,0 +1,74 @@
+name: Stage nutrition and food data for RAG
+
+on:
+  schedule:
+    - cron: '2,7,12,17,22,27,32,37,42,47,52,57 * * * *'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/nutrition-sync.yml'
+      - 'tools/sync_nin.py'
+      - 'tools/check_nin_draft.py'
+      - 'tools/import_nin.py'
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: nutrition-sync
+  cancel-in-progress: false
+
+jobs:
+  intake:
+    if: github.repository == 'auster-vn/NutriLens-AI' && github.ref == 'refs/heads/main' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch compressed NIN pages and validate against the approved manifest
+        id: fetch
+        run: |
+          python3 tools/sync_nin.py --output "$RUNNER_TEMP/candidate"
+          if [[ -f "$RUNNER_TEMP/candidate/changes.json" ]]; then
+            hash=$(sha256sum "$RUNNER_TEMP/candidate/nin.manifest.json" | cut -d' ' -f1)
+            echo "name=nin-$GITHUB_SHA-$hash" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check whether this exact candidate has already been staged
+        if: steps.fetch.outputs.name != ''
+        id: dedup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NAME: ${{ steps.fetch.outputs.name }}
+        run: |
+          count=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$NAME" --jq '[.artifacts[] | select(.expired == false)] | length')
+          if [[ "$count" == 0 ]]; then
+            echo "new=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v5
+        if: steps.dedup.outputs.new == 'true'
+        with:
+          python-version: '3.13'
+      - name: Ingest and evaluate a disposable SQLite draft
+        id: draft
+        if: steps.dedup.outputs.new == 'true'
+        run: |
+          python -m pip install -r apps/api/requirements.txt
+          result=0
+          python tools/check_nin_draft.py "$RUNNER_TEMP/candidate" | tee "$RUNNER_TEMP/candidate/gate.json" || result=$?
+          if [[ -s "$RUNNER_TEMP/candidate/gate.json" ]]; then
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$result"
+        shell: bash
+      - name: Save changed data for review, including gate failures
+        if: always() && steps.draft.outputs.complete == 'true' && !cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.fetch.outputs.name }}
+          path: ${{ runner.temp }}/candidate/
+          retention-days: 3
+          if-no-files-found: error
