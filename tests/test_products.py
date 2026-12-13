@@ -35,6 +35,29 @@ def test_normalize_open_food_facts_keeps_only_raw_summary():
     assert product["completeness_score"] > 0
 
 
+def test_product_grade_statuses_do_not_reach_the_cache_as_grades():
+    # Open Food Facts also sends status strings in its grade fields. On
+    # PostgreSQL, "not-applicable" used to make the entire product insert fail.
+    fields = {"nutriscore_grade": "e", "ecoscore_grade": "not-applicable", "nutriments": {"sugars_100g": 2}}
+    product = normalize_open_food_facts("12345678", {"product": fields})
+    assert product["ecoscore"] is None
+    assert product["nutriscore"] == "e"
+    assert product["nutriments"] == fields["nutriments"]
+
+    for status in ("not-applicable", "unknown", "", None, ["a"], "unrecognized-grade"):
+        result = normalize_open_food_facts("12345678", {"nutriscore_grade": status, "ecoscore_grade": status})
+        assert result["nutriscore"] is None
+        assert result["ecoscore"] is None
+        assert result["completeness_score"] == 0
+
+
+def test_product_grades_preserve_the_environmental_scale():
+    for grade in ("a+", "a-plus", "a", "b", "c", "d", "e", "f"):
+        product = normalize_open_food_facts("12345678", {"nutriscore_grade": " B ", "ecoscore_grade": grade})
+        assert product["nutriscore"] == "b"
+        assert product["ecoscore"] == grade
+
+
 def test_compare_uses_selected_nutrient_and_only_matching_bases():
     from app.products.router import _compare_dimensions, _comparison_summary
 

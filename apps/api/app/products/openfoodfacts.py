@@ -20,6 +20,16 @@ def _split_tags(value: object) -> list[str]:
     return []
 
 
+def _grade(value: object, *, environmental: bool = False) -> str | None:
+    """Keep grades, treating upstream statuses such as 'not-applicable' as missing."""
+    if not isinstance(value, str):
+        return None
+    grade = value.strip().lower()
+    if grade in {"a", "b", "c", "d", "e"} or (environmental and grade in {"a+", "a-plus", "f"}):
+        return grade
+    return None
+
+
 def normalize_open_food_facts(barcode: str, payload: dict) -> dict:
     product = payload.get("product") or payload
     normalized = {
@@ -31,8 +41,8 @@ def normalize_open_food_facts(barcode: str, payload: dict) -> dict:
         "allergens": _split_tags(product.get("allergens_tags") or product.get("allergens")),
         "additives": _split_tags(product.get("additives_tags") or product.get("additives")),
         "nutriments": product.get("nutriments") or {},
-        "nutriscore": product.get("nutriscore_grade"),
-        "ecoscore": product.get("ecoscore_grade"),
+        "nutriscore": _grade(product.get("nutriscore_grade")),
+        "ecoscore": _grade(product.get("ecoscore_grade"), environmental=True),
         "image_url": product.get("image_front_url") or product.get("image_url"),
         "source": "open_food_facts",
         "raw_summary": {
