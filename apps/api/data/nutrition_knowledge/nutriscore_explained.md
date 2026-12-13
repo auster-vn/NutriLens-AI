@@ -1,15 +1,21 @@
 ```json
 {
-  "review_owner": "label-reviewer", "authority": "Open Food Facts / editorial synthesis",
-  "source_url": "https://world.openfoodfacts.org/nutriscore",
+  "review_owner": "label-reviewer",
+  "authority": "Santé publique France",
+  "source_url": "https://www.santepubliquefrance.fr/sites/default/files/cadic_files/documents/spf00006074.pdf#page=6",
   "jurisdiction": "global",
   "risk_level": "health",
   "effective_from": "2026-01-01",
-  "expires_at": "2027-01-01",
-  "reviewed_at": "2026-07-10",
-  "evidence_level": "secondary",
-  "domains": ["nutrition", "nutriscore"],
-  "status": "approved"
+  "expires_at": "2027-03-13",
+  "reviewed_at": "2026-12-13",
+  "evidence_level": "primary",
+  "domains": [
+    "nutrition",
+    "nutriscore"
+  ],
+  "status": "approved",
+  "review_method": "ai-source-cross-check",
+  "review_scope": "Dùng tài liệu của Santé publique France về thang A–E và phạm vi so sánh."
 }
 ```
 

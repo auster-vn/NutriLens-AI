@@ -1,15 +1,21 @@
 ```json
 {
-  "review_owner": "label-reviewer", "authority": "FDA / Open Food Facts / editorial synthesis",
+  "review_owner": "label-reviewer",
+  "authority": "FDA / Open Food Facts / editorial synthesis",
   "source_url": "https://www.fda.gov/food/nutrition-facts-label/how-understand-and-use-nutrition-facts-label",
   "jurisdiction": "global",
   "risk_level": "health",
   "effective_from": "2026-01-01",
-  "expires_at": "2027-01-01",
-  "reviewed_at": "2026-07-10",
+  "expires_at": "2027-03-13",
+  "reviewed_at": "2026-12-13",
   "evidence_level": "primary",
-  "domains": ["nutrition", "label"],
-  "status": "approved"
+  "domains": [
+    "nutrition",
+    "label"
+  ],
+  "status": "approved",
+  "review_method": "ai-source-cross-check",
+  "review_scope": "Kiểm tra đơn vị, số khẩu phần và cơ sở so sánh trên nhãn."
 }
 ```
 

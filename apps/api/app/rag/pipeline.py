@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from time import perf_counter
 
-from sqlalchemy import literal, select, text
+from sqlalchemy import func, literal, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -50,7 +50,8 @@ def _approved_sources(
             metadata=document.metadata,
         )
         for document in load_documents()
-        if food_keys is None or not document.metadata.get("food_key") or document.metadata["food_key"] in food_keys
+        if food_keys is None or (document.metadata.get("food_key") in food_keys if food_keys
+                                 else not document.metadata.get("food_key"))
     }
     for document in documents:
         if document.status in {"withdrawn", "retired"}:
@@ -65,7 +66,12 @@ def _approved_sources(
             metadata={**(document.metadata_json or {}), "document_version": document.version},
             document_id=document.id,
         )
-    return list(sources.values())
+    if food_keys is None:
+        return list(sources.values())
+    # Filter overrides too. A renamed or re-scoped replacement must not
+    # revive its bundled predecessor or pollute per-food BM25 statistics.
+    return [s for s in sources.values() if (s.metadata.get("food_key") in food_keys
+            if food_keys else not s.metadata.get("food_key"))]
 
 
 async def unavailable_sources(session: AsyncSession, snapshots: dict[str, dict]) -> set[str]:
@@ -159,17 +165,28 @@ async def ingest_knowledge_release(
                 overlap_tokens=settings.rag_chunk_overlap_tokens,
             )
         ]
-        existing_chunks = await session.execute(
-            select(RagChunk).where(
-                RagChunk.content_hash.in_([draft.content_hash for draft in drafts]),
-                RagChunk.embedding_model == embedder.model_name,
+        # Read one vector per unique hash even with many historical releases.
+        # Small batches also stay below the parameter limit on older SQLite.
+        contents = {d.content_hash: d.content for d in drafts}
+        digests = list(contents)
+        reusable = {}
+        for offset in range(0, len(digests), 500):
+            chosen = (
+                select(func.min(RagChunk.id))
+                .where(RagChunk.content_hash.in_(digests[offset:offset + 500]),
+                       RagChunk.embedding_model == embedder.model_name)
+                .group_by(RagChunk.content_hash)
             )
-        )
-        reusable = {chunk.content_hash: chunk.embedding for chunk in existing_chunks.scalars().all() if chunk.embedding}
-        missing_contents = [draft.content for draft in drafts if draft.content_hash not in reusable]
-        generated = iter(embedder.embed(missing_contents))
-        embeddings = [reusable.get(draft.content_hash) or next(generated) for draft in drafts]
-        reused_embedding_count = sum(draft.content_hash in reusable for draft in drafts)
+            rows = await session.execute(select(RagChunk.content_hash, RagChunk.embedding)
+                                         .where(RagChunk.id.in_(chosen)))
+            reusable.update({k: v for k, v in rows if v and len(v) == embedder.dimensions})
+        missing = [k for k in contents if k not in reusable]
+        for offset in range(0, len(missing), 64):
+            batch = missing[offset:offset + 64]
+            vectors = embedder.embed([contents[k] for k in batch])
+            reusable.update(zip(batch, vectors, strict=True))
+        embeddings = [reusable[d.content_hash] for d in drafts]
+        reused_embedding_count = len(drafts) - len(missing)
         manifest_material = "\n".join(
             json.dumps(
                 [source.filename, source.title, source.metadata, sha256(source.body.encode()).hexdigest()],

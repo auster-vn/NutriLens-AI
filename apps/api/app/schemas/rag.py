@@ -38,7 +38,13 @@ class RagSearchOut(BaseModel):
     results: list[Citation]
 
 
+class FoodContext(BaseModel):
+    food_key: str = Field(max_length=64)
+    nutrients: list[str] = Field(max_length=13)
+
+
 class ChatRequest(BaseModel):
+    follow_up: FoodContext | None = None
     question: str
     barcode: str | None = None
     version: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
@@ -73,6 +79,7 @@ class NutritionReading(BaseModel):
 
 
 class ChatResponse(BaseModel):
+    follow_up: FoodContext | None = None
     nutrition: NutritionReading | None = None
     explanation: str | None = None
     product_evidence: dict | None = None

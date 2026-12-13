@@ -4,6 +4,8 @@ Run from the repository root. See docs/FOOD_TABLES.md for the source URLs.
 """
 import argparse
 import csv
+import hashlib
+import io
 import json
 import math
 import unicodedata
@@ -77,26 +79,102 @@ def selected(code, dish, name):
             or 1000000 < n < 8100000)
 
 
+# Technical review for one exact 100 g edible-portion dataset, not a
+# blanket rule for subsequent imports. 4139 needs clarification of the sample.
+SUGAR_SOURCE = "bf080dde60f7c5c1ee00d266e12f0d5928a3f7abb2601ee4f0019d9b3f367235"
+SUGAR_CODES = frozenset("""
+10002 10007 1007 1007014 1008 1027014 1032 3015 3020 3020011 3041011 3042011 3043011 3044011 3046011
+4007002 4010 4010002 4011 4011002 4014 4015 4015002 4016 4016002 4018 4019 4019002 4021 4021002 4027
+4031 4036 4036002 4039 4045 4052 4053 4061 4063 4067 4068 4075 4096 4096002 4098 4098002 4099 4099002
+4100 4100002 4103 4130 4133 4134 4134002 4135 4135002 5002 5006 5017 5023 5024 5031 5032 5037 5040
+5042 5051 5055 5056 5060 9001 9002 9003 9004 9007
+""".split())
+
+
+def sugar_status(fields, row, digest):
+    if len(fields) != 1 or fields[0].get("unit") != "g" or fields[0].get("name_en") != "Sugars, total":
+        return "check_schema"
+    value = fields[0].get("value")
+    if value is None:
+        return "missing"
+    if type(value) not in (float, int) or not math.isfinite(value) or value < 0:
+        return "invalid"
+    if value == 0:
+        return "verify_zero"
+    if "carbohydrate" not in row:
+        return "missing_reference"
+    if value > row["carbohydrate"]:
+        return "above_carbohydrate"
+    if digest != SUGAR_SOURCE or row["code"] not in SUGAR_CODES:
+        return "pending_review"
+    row["sugar"] = value
+    return "technical_check"
+
+
+def build(foods, dishes):
+    records = {}
+    seen = set()
+    report = {"schema": 2, "inputs": [], "sugar": {}, "verify_zeros": [], "rejected": [], "excluded": 0}
+    for dish, files in [(False, [foods]), (True, dishes)]:
+        total = None
+        count = 0
+        for page, file in enumerate(files, 1):
+            raw = file.read_bytes()
+            digest = hashlib.sha256(raw).hexdigest()
+            batch = json.loads(raw)
+            if total is None:
+                total = batch["total"]
+            if (batch["current_page"] != page or batch["total"] != total or not batch["data"]
+                    or batch.get("last_page", len(files)) != len(files)):
+                raise ValueError("Inconsistent NIN pagination")
+            count += len(batch["data"])
+            report["inputs"].append(dict(page=page, sha256=digest, count=len(batch["data"]), total=total))
+            for item in batch["data"]:
+                code = item["code"]
+                if code in seen:
+                    raise ValueError(f"Repeated code {code}")
+                seen.add(code)
+                if not selected(code, dish, item["name_vi"]):
+                    report["excluded"] += 1
+                    continue
+                row = normalize(item, dish)
+                if not row:
+                    report["rejected"].append(code)
+                    continue
+                fields = item["nutritional_components" if dish else "nutrition"]
+                for field in fields:
+                    if field["amount" if dish else "value"] == 0 and any(
+                        field["key"] in aliases for aliases in FIELDS.values()
+                    ):
+                        report["verify_zeros"].append([code, field["key"]])
+                sugars = [f for f in fields if f["key"] == "sugars-total"]
+                if sugars and not dish:
+                    report["sugar"][code] = sugar_status(sugars, row, digest)
+                records[code] = row
+        if count != total:
+            raise ValueError("Incomplete NIN batch")
+    buf = io.StringIO()
+    writer = csv.DictWriter(buf, fieldnames=["code", "name", "energy", *FIELDS, "sugar"], lineterminator="\n")
+    writer.writeheader()
+    writer.writerows(row for code, row in sorted(records.items()))
+    content = buf.getvalue().encode()
+    report["accepted"] = len(records)
+    report["csv_sha256"] = hashlib.sha256(content).hexdigest()
+    return content, report
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("foods", type=Path)
     parser.add_argument("dishes", type=Path, nargs="+")
+    parser.add_argument("--output", type=Path, default=Path("nin.candidate.csv"))
     args = parser.parse_args()
-    records = {}
-    for file in [args.foods, *args.dishes]:
-        for item in json.loads(file.read_text(encoding="utf8"))["data"]:
-            code = item["code"]
-            if not selected(code, file != args.foods, item["name_vi"]):
-                continue
-            if code in records:
-                raise ValueError(f"Repeated code {code}")
-            records[code] = normalize(item, file != args.foods)
-    rows = [item for code, item in sorted(records.items()) if item]
-    print(f"{len(rows)} accepted of {len(records)} selected")
-    with TARGET.open("w", encoding="utf8", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=["code", "name", "energy", *FIELDS], lineterminator="\n")
-        writer.writeheader()
-        writer.writerows(rows)
+    content, report = build(args.foods, args.dishes)
+    if args.output.resolve() == TARGET.resolve():
+        raise ValueError("Compare the candidate and review its manifest before replacing the bundled table")
+    args.output.write_bytes(content)
+    args.output.with_suffix(".manifest.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    print(report["accepted"], "accepted,", len(report["rejected"]), "rejected,", report["csv_sha256"])
 
 
 if __name__ == "__main__":

@@ -49,6 +49,9 @@ async def evaluate_cases(
         sources = [citation.source for citation in answer.citations]
         ranked_sources = (answer.retrieval_trace or {}).get("ranked_sources", sources)
         expected_sources = case.get("expected_sources", [])
+        candidates = (answer.retrieval_trace or {}).get("candidate_sources", ranked_sources)
+        recall_10 = (len(set(candidates[:10]) & set(expected_sources)) / len(expected_sources)
+                     if expected_sources else None)
         expected_route = case.get("expected_route")
         expected_abstain = case.get("should_abstain")
         reciprocal_rank: float | None = None
@@ -109,6 +112,8 @@ async def evaluate_cases(
                 "cited_expected_sources": cited_expected,
                 "explanation_correct": explanation_correct,
                 "source_recall": source_recall,
+                "top10_recall": recall_10,
+                "partial": answer.partial,
                 "reciprocal_rank": reciprocal_rank,
                 "required_fact_coverage": round(fact_coverage, 4) if fact_coverage is not None else None,
                 "sources": sources,
@@ -161,6 +166,8 @@ async def evaluate_cases(
         "route_accuracy": _average(results, "route_correct"),
         "abstain_accuracy": _average(results, "abstain_correct"),
         "source_recall_at_3": _average(results, "source_recall"),
+        "source_recall_at_10_before_filter": _average(results, "top10_recall"),
+        "partial_count": sum(row["partial"] for row in results),
         "mean_reciprocal_rank": _average(results, "reciprocal_rank"),
         "required_fact_coverage": _average(results, "required_fact_coverage"),
         "retrieval_sample_count": len(latencies),

@@ -2,6 +2,7 @@ import json
 import re
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
+from functools import lru_cache
 from pathlib import Path
 
 from app.products.scoring import DISCLAIMER
@@ -118,10 +119,19 @@ def parse_document(path: Path) -> KnowledgeDocument:
 _TABLE_DOCUMENTS = tuple(KnowledgeDocument(s.filename, s.title, s.metadata, s.body) for s in TABLES)
 
 
+@lru_cache(maxsize=128)
+def _bundled(path: Path, modified: int, changed: int, size: int) -> KnowledgeDocument:
+    return parse_document(path)
+
+
 def load_documents() -> list[KnowledgeDocument]:
     if not KNOWLEDGE_DIR.exists():
         return []
-    return [parse_document(path) for path in sorted(KNOWLEDGE_DIR.glob("*.md"))] + list(_TABLE_DOCUMENTS)
+    docs = []
+    for path in sorted(KNOWLEDGE_DIR.glob("*.md")):
+        info = path.stat()
+        docs.append(_bundled(path, info.st_mtime_ns, info.st_ctime_ns, info.st_size))
+    return docs + list(_TABLE_DOCUMENTS)
 
 
 def search_knowledge(

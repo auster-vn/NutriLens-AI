@@ -39,6 +39,7 @@ export function ChatPanel({ welcome }: { welcome?: ReactNode }) {
   const [showBarcode, setShowBarcode] = useState(false);
   const initialized = useRef(false);
   const busy = useRef(false);
+  const foodContext = useRef<ChatResult["follow_up"]>(null);
   const latest = useRef<HTMLElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const codeInput = useRef<HTMLInputElement>(null);
@@ -58,8 +59,12 @@ export function ChatPanel({ welcome }: { welcome?: ReactNode }) {
     try {
       const result = await apiFetch<ChatResult>("/api/chat/stream", {
         method: "POST",
-        body: JSON.stringify({ question: asked, barcode: barcode || null, version }),
+        body: JSON.stringify({
+          question: asked, barcode: barcode || null, version,
+          ...(!barcode && foodContext.current ? { follow_up: foodContext.current } : {}),
+        }),
       });
+      foodContext.current = barcode ? null : result.follow_up;
       setTurns((prev) => [...prev, { asked, result }]);
     } catch (err) {
       setQuestion(asked);
@@ -88,6 +93,7 @@ export function ChatPanel({ welcome }: { welcome?: ReactNode }) {
       block.scrollIntoView({ block: "start" });
   }, [turns.length]);
   function toggleCode() {
+    foodContext.current = null;
     setError("");
     setShowBarcode(!showBarcode);
     if (showBarcode) {
@@ -100,6 +106,7 @@ export function ChatPanel({ welcome }: { welcome?: ReactNode }) {
     void send(question.trim(), code, version);
   }
   function reset() {
+    foodContext.current = null;
     setTurns([]);
     setQuestion("");
     setError("");

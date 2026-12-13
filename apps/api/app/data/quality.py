@@ -4,7 +4,8 @@ from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
-from app.core.models import DataPipelineRun, ProductCache, RagChunk, RagRelease
+from app.core.models import DataPipelineRun, ProductCache, RagChunk, RagRelease, ScanHistory
+from app.data.freshness import review_report
 
 
 async def build_data_quality_report(session: AsyncSession) -> dict:
@@ -49,7 +50,21 @@ async def build_data_quality_report(session: AsyncSession) -> dict:
     latest_run = await session.scalar(
         select(DataPipelineRun.id).order_by(DataPipelineRun.started_at.desc(), DataPipelineRun.id.desc()).limit(1)
     )
+    # Aggregate recurring scans of shared products only. No user IDs or private edits.
+    scans = (select(ScanHistory.barcode, func.count().label("uses"))
+             .where(ScanHistory.created_at >= now.replace(tzinfo=None) - timedelta(days=30))
+             .group_by(ScanHistory.barcode).subquery())
+    backlog = (await session.execute(
+        select(ProductCache.barcode, scans.c.uses, ProductCache.completeness_score, cached_at.label("last_seen"))
+        .join(scans, scans.c.barcode == ProductCache.barcode)
+        .where(ProductCache.source != "package_ocr_user_confirmed",
+               or_(ProductCache.completeness_score < 80, ProductCache.completeness_score.is_(None),
+                   cached_at < cutoff, cached_at.is_(None)))
+        .order_by(scans.c.uses.desc(), ProductCache.barcode).limit(50)
+    )).mappings().all()
     return {
+        "source_review": await review_report(session),
+        "label_review": [dict(row) for row in backlog],
         "generated_at": now.isoformat(),
         "products": {
             "count": product["total"],

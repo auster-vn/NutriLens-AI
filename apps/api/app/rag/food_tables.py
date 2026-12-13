@@ -20,10 +20,26 @@ UNITS = {
 }
 # Multiple examples for a broad dish name. They are kept separate, never averaged.
 EXTRA = {
+    "3024": "bột đậu phộng", "3027": "đậu hũ nướng|đậu hủ nướng",
+    "3028": "hạt bí rang", "3031": "sữa bột đậu tương",
+    "3041011": "hướng dương rang", "3044011": "hạt mắc ca rang|mắc ca rang",
+    "3046011": "dẻ cười rang", "4002002": "bí xanh luộc|bí đao luộc",
+    "4007002": "cà rốt luộc", "4011": "bắp cải đỏ", "4011002": "bắp cải đỏ luộc",
+    "4015002": "cải thìa luộc", "4023": "củ sắn tươi", "4029002": "đậu que luộc",
+    "4035": "giá đậu nành", "4036002": "giá đỗ luộc", "4038": "hành lá|hành hoa",
+    "4073002": "rau dền đỏ luộc", "4076002": "rau lang luộc",
+    "4096": "su hào", "4098": "su su|trái su su", "4099": "bông cải trắng",
+    "4099002": "bông cải trắng luộc", "4125": "nấm mèo khô", "4126": "nấm đông cô khô",
+    "4127": "nấm đông cô tươi", "4128": "nấm mỡ|nấm tây", "4135": "cải chíp",
+    "4135002": "cải chíp luộc", "5003": "quả chanh|trái chanh", "5004": "chôm chôm",
+    "5018": "quả roi", "5022": "sapoche|sa pô chê", "5023": "quả lê|trái lê",
+    "5024": "quả lựu|trái lựu", "5034": "quả na|mãng cầu ta", "5041": "bơ vỏ tím",
+    "5048": "sầu riêng", "5050": "quả táo ta", "5060": "trái dưa lưới",
+    "6010": "dầu đậu nành", "8062": "cá diêu hồng",
     "1": "bát cơm|chén cơm|lưng bát cơm|bát cơm trắng|chén cơm trắng",
     "6": "bát cơm|chén cơm|đầy bát cơm|bát cơm trắng|chén cơm trắng",
     "13": "cơm sườn", "31": "canh khổ qua nhồi thịt|canh mướp đắng nhồi thịt",
-    "33": "canh rau ngót thịt băm", "44": "cá lóc kho|cá quả kho", "53": "bò kho",
+    "33": "canh rau ngót thịt băm", "44": "cá lóc kho|cá quả kho", "53": "bò kho", "447": "bò khô", "7075": "bò khô",
     "56": "thịt kho tàu", "84": "bắp cải luộc",
     "94": "gà luộc", "95": "ba chỉ luộc", "124": "đậu hũ chiên|đậu phụ chiên|đậu hũ rán",
     "169": "khổ qua xào trứng",
@@ -104,7 +120,8 @@ def _build():
             {"authority": agency, "jurisdiction": "VN" if code != "us20045" else "US",
              "source_url": url, "risk_level": "food", "evidence_level": "reference",
              "status": "approved", "review_owner": "nutrilens-data", "review_method": "automated-unit-and-energy",
-             "effective_from": "2026-12-12", "reviewed_at": "2026-12-12", "expires_at": "2027-03-12",
+             "effective_from": "2026-12-12", "expires_at": "2027-03-12",
+             "reviewed_at": "2026-12-13" if "sugar" in values and code != "us20045" else "2026-12-12",
              "food_key": key, "food_view": "composition", "food_code": code, "domains": [key, name],
              "nutrients": list(values), "values": values, "basis": basis, "food_name": name},
         ))
@@ -160,29 +177,38 @@ def vegetable_reading(hits, citations: list[Citation], nutrients: frozenset[str]
 
 def table_answer(
     hits, citations, nutrients: frozenset[str], grams: Decimal | None,
+    weights: tuple[tuple[str, Decimal], ...] = (), total: bool = False,
 ) -> tuple[str, NutritionReading] | None:
     # Use only evidence in the active chunk. Never look up a newer value by its code.
     sources = {h.chunk.source_filename: h.chunk.metadata for h in hits}
     parts = []
     reading = NutritionReading()
     focus = nutrients or {"energy", "protein", "fat", "carbohydrate", "fiber", "sodium"}
-    weight = grams or Decimal(100)
-    weight_text = format(weight.normalize(), "f").replace(".", ",")
+    by_key = dict(weights)
+    missing = set()
+    if weights and (len(weights) != len(citations) or
+                    {sources[c.source].get("food_key") for c in citations} != by_key.keys()):
+        return None
     for i, citation in enumerate(citations, 1):
         meta = sources[citation.source]
         name, values, basis = meta.get("food_name"), meta.get("values"), meta.get("basis")
-        if not name or not values or basis not in ("portion", "100g") or not nutrients.issubset(values):
+        if not name or not values or basis not in ("portion", "100g"):
+            return None
+        weight = by_key.get(meta.get("food_key"), grams or Decimal(100))
+        weight_text = format(weight.normalize(), "f").replace(".", ",")
+        missing.update(nutrients.difference(values))
+        if missing and (len(citations) != 1 or "other" in missing):
             return None
         label = "phần mẫu" if basis == "portion" else "100 g phần ăn được"
         if f"{name} ({label}) có {quantities(values)}." != citation.snippet:
             return None
-        if basis == "portion" and grams is not None:
+        if basis == "portion" and (grams is not None or weights):
             return None
         portion = "Mỗi phần mẫu" if basis == "portion" else f"{weight_text} g phần ăn được"
-        if reading.basis and reading.basis != portion:
+        if not weights and reading.basis and reading.basis != portion:
             return None
-        reading.basis = portion
-        item = FoodReading(name=name, citation=i)
+        reading.basis = "Theo lượng từng món" if weights else portion
+        item = FoodReading(name=f"{name} ({weight_text} g)" if weights else name, citation=i)
         for key, unit in UNITS.items():
             if key not in focus or key not in values:
                 continue
@@ -201,10 +227,17 @@ def table_answer(
         amount = quantities(values, focus, weight)
         qualifier = "ước tính " if weight != 100 else ""
         parts.append(f"{name} ({portion.lower()}) {qualifier}có {amount} [{i}].")
-    if len(citations) == 2 and len(nutrients) == 1:
+    if total and weights:
         nutrient = next(iter(nutrients))
-        left, right = [Decimal(sources[c.source]["values"][nutrient]) for c in citations]
-        delta = abs(left - right) * weight / 100
+        summed = sum(Decimal(m["values"][nutrient]) * by_key[m["food_key"]] / 100
+                     for m in (sources[c.source] for c in citations))
+        reading.comparison = f"Tổng ước tính khoảng {display(summed)} {UNITS[nutrient]}."
+        parts.append(reading.comparison)
+    elif len(citations) == 2 and len(nutrients) == 1:
+        nutrient = next(iter(nutrients))
+        left, right = [Decimal(m["values"][nutrient]) * by_key.get(m.get("food_key"), weight) / 100
+                       for m in (sources[c.source] for c in citations)]
+        delta = abs(left - right)
         if delta >= Decimal("0.005"):
             high, low = reading.items if left > right else reversed(reading.items)
             if high.name == low.name:
@@ -215,8 +248,14 @@ def table_answer(
             parts.append(reading.comparison)
     if basis == "portion":
         reading.note = "Lượng thực tế tùy công thức và kích thước phần ăn."
+    elif weights:
+        reading.note = "Tính từng món theo khối lượng phần ăn được, làm tròn sau khi tính."
     elif weight != 100:
         reading.note = f"Ước tính từ số liệu trên 100 g, nhân với {weight_text} rồi chia cho 100."
+    if missing:
+        labels = [UNITS[k].partition(" ")[2] or "năng lượng" for k in UNITS if k in missing]
+        reading.note = ((reading.note or "") + " Chưa có số liệu về " + ", ".join(labels) +
+                        " cho mẫu này. Không thể coi giá trị thiếu là 0.").strip()
     if reading.note:
         parts.append(reading.note)
     return "\n\n".join(parts), reading

@@ -7,7 +7,7 @@ import json
 
 import numpy as np
 from app.core.models import Base
-from app.rag.benchmark import load_core_benchmark, load_pilot_benchmark
+from app.rag.benchmark import load_pilot_benchmark, load_release_benchmark
 from app.rag.pipeline import collect_approved_sources
 from app.rag.runtime import snapshot_retriever
 from app.rag.service import split_explanation
@@ -27,12 +27,13 @@ def contrasts(case, retriever, count):
     best = {}
     for hit in sorted(hits, key=lambda h: h.lexical_score, reverse=True):
         best.setdefault(hit.chunk.source_filename, np.array(hit.debug["rank_features"]))
+    # Mine the highest-scoring distractors. Do not train on the acceptance split.
+    negatives = list(dict.fromkeys(h.chunk.source_filename for h in hits if h.chunk.source_filename not in sources))[:4]
     return [
-        (pos - neg).tolist()
+        (pos - best[other]).tolist()
         for name, pos in best.items()
         if name in sources
-        for other, neg in best.items()
-        if other not in sources
+        for other in negatives
     ]
 
 
@@ -47,7 +48,7 @@ async def train(path=None):
         await engine.dispose()
     provider = retriever.embedding_provider
     chunks = retriever.chunks
-    splits = [load_pilot_benchmark("dev"), load_core_benchmark()]
+    splits = [load_pilot_benchmark("dev"), load_release_benchmark()]
     corpus = [[c.source_filename, c.heading_path, c.content, c.embedding] for c in chunks]
     inputs = {
         "splits": [digest for _, digest in splits],
@@ -55,6 +56,7 @@ async def train(path=None):
         "embedding": provider.model_name,
         "numpy": np.__version__,
         "steps": STEPS,
+        "hard_negatives": 4,
         "code": {
             p.name: file_hash(p)
             for p in [ROOT / "tools/train_passage_ranker.py", *sorted((ROOT / "apps/api/app/rag").glob("*.py"))]

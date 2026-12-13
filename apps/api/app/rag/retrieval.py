@@ -46,6 +46,7 @@ class HybridRetriever:
         self._title_terms = [
             set(fold_vietnamese(t) for t in lexical_tokens(c.source_title, expand_aliases=True)) for c in chunks
         ]
+        self._counts = [Counter(tokens) for tokens in self._tokens]
         self._document_frequency = self._build_document_frequency()
         self._average_length = sum(map(len, self._tokens)) / len(self._tokens) if self._tokens else 0.0
 
@@ -61,7 +62,8 @@ class HybridRetriever:
             self._bm25(query_tokens, index) if lookup.accepts(chunk.metadata) else 0.0
             for index, chunk in enumerate(self.chunks)
         ]
-        semantic_scores = [cosine_similarity(query_embedding, chunk.embedding) for chunk in self.chunks]
+        semantic_scores = [cosine_similarity(query_embedding, chunk.embedding) if score > 0 else 0.0
+                           for chunk, score in zip(self.chunks, lexical_scores, strict=True)]
         lexical_order = sorted(range(len(self.chunks)), key=lambda index: lexical_scores[index], reverse=True)
         # Semantic similarity refines grounded lexical candidates. Feature-hash
         # collisions must not introduce unrelated chunks as evidence.
@@ -140,7 +142,7 @@ class HybridRetriever:
         tokens = self._tokens[document_index]
         if not tokens or not self._average_length:
             return 0.0
-        counts = Counter(tokens)
+        counts = self._counts[document_index]
         total_documents = len(self._tokens)
         score = 0.0
         for token in set(query_tokens):

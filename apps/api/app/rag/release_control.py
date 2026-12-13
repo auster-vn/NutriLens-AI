@@ -4,7 +4,7 @@ from time import perf_counter
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.models import RagRelease
-from app.rag.benchmark import load_core_benchmark
+from app.rag.benchmark import load_release_benchmark
 from app.rag.gate import GateDecision, evaluate_release_gate
 from app.rag.pipeline import _activate_release, ingest_knowledge_release
 
@@ -24,12 +24,12 @@ class KnowledgeReleaseControl:
         return await ingest_knowledge_release(self.session, version=version)
 
     async def evaluate(self, release_id: str) -> GateDecision:
-        cases, dataset_hash = load_core_benchmark()
+        cases, dataset_hash = load_release_benchmark()
         return await evaluate_release_gate(
             self.session,
             release_id,
             cases,
-            dataset_name="core-rag-v2",
+            dataset_name="release-vi-v3",
             dataset_hash=dataset_hash,
         )
 

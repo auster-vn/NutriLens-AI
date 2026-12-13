@@ -9,7 +9,10 @@ from app.rag.pipeline import indexed_chunks
 from app.rag.text import lexical_tokens
 
 PGVECTOR_CANDIDATE_SQL = """
-with lexical as (
+with eligible as materialized (
+  select id, embedding_vector from rag_chunks
+  where release_id = :release_id and metadata_json ->> 'food_key' is null and embedding_vector is not null
+), lexical as (
   select id,
          row_number() over (
            order by ts_rank_cd(
@@ -26,8 +29,7 @@ with lexical as (
 ), semantic as (
   select id,
          row_number() over (order by embedding_vector <=> cast(:query_vector as vector)) as semantic_rank
-  from rag_chunks
-  where release_id = :release_id and metadata_json ->> 'food_key' is null and embedding_vector is not null
+  from eligible
   order by embedding_vector <=> cast(:query_vector as vector)
   limit :candidate_limit
 ), candidates as (

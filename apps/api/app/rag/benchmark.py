@@ -20,6 +20,11 @@ CORE_BENCHMARK_FILES = (
 def load_core_benchmark() -> tuple[list[dict], str]:
     return load_evaluation_cases([EVALUATION_DIR / filename for filename in CORE_BENCHMARK_FILES])
 
+
+def load_release_benchmark() -> tuple[list[dict], str]:
+    return load_evaluation_cases([EVALUATION_DIR / name for name in (*CORE_BENCHMARK_FILES, "vi3_dev.jsonl")])
+
+
 def load_pilot_benchmark(split: str) -> tuple[list[dict], str]:
     """Load only the requested split; inputs and reference labels are pinned offline."""
     if split not in {"dev", "holdout"}:

@@ -1,6 +1,7 @@
 """Resolve compound food names before individual words are used as evidence."""
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from decimal import Decimal
 
@@ -49,7 +50,8 @@ _NUTRIENTS = {
     "iron": r"sat|iron",
     "zinc": r"kem|zinc",
     "cholesterol": r"cholesterol",
-    "other": r"vitamin (?!c\b)\w+|omega|muoi|magie|magnesium|phot pho|purin|chi so gi|bao hoa|trans fat"
+    "other": r"duong bo sung|duong tu do|duong them|added sugar|"
+             r"vitamin (?!c\b)\w+|omega|muoi|magie|magnesium|phot pho|purin|chi so gi|bao hoa|trans fat"
              r"|folate|axit folic|gluten|lactose|duong huyet|iod|i ot|b12|vit d",
 }
 
@@ -61,6 +63,9 @@ class FoodLookup:
     view: str | None
     grams: Decimal | None = None
 
+    weights: tuple[tuple[str, Decimal], ...] = ()
+    total: bool = False
+
     def accepts(self, metadata: dict) -> bool:
         key = metadata.get("food_key")
         if not self.keys:
@@ -68,7 +73,10 @@ class FoodLookup:
         return (
             key in self.keys
             and (self.view is None or metadata.get("food_view") == self.view)
-            and self.nutrients.issubset(metadata.get("nutrients", ()))
+            and (self.nutrients.issubset(metadata.get("nutrients", ())) or (
+                len(self.keys) == 1 and key in BASES and "other" not in self.nutrients
+                and bool(self.nutrients.intersection(metadata.get("values", {})))
+            ))
         )
 
 
@@ -82,11 +90,12 @@ def asks_for_ingredient(question: str) -> bool:
                for m in _PATTERN.finditer(plain))
 
 
-_MASS = re.compile(r"\b(\d+(?:[.,]\d+)?)\s*(kg|g|gam|gram)\b")
+_MASS = re.compile(r"\b(\d+(?:[.,]\d+)?)\s*(kg|g|gr|gam|grams?)\b")
 _PORTION = re.compile(r"\b(to|bat|chen|dia|suat|phan an|khau phan|ly|coc)\b")
 # Do not serve values for a raw ingredient inside an unknown recipe or drink.
 _UNSUPPORTED = re.compile(
-    r"\b(ep|sinh to|kho|luoc|xao|say|chien|ran|nuong|hap|rang|ham|rim|om|tron|quay|nau|"
+    r"\b(ap chao|air fryer|hun khoi|xong khoi|chien khong dau|muoi chua|dong hop|sashimi|wagyu|"
+    r"gia bao nhieu|tinh tien|mua|dao|ep|sinh to|kho|luoc|xao|say|chien|ran|nuong|hap|rang|ham|rim|om|tron|quay|nau|"
     r"canh|chao|sot|thit|hai san|nuoc|bot|sua|banh|mi|pho|bun|com|keo|che|bo|ga|tom|ca|"
     r"chay|lat|vien|chua benh|them|khong co|bo bot|bot di|it dau|khong dau|khong duong|chin|tai|"
     r"tuoi|song|dac biet|nuoc leo|khong da|da ga|khong mo|khong thit|xoi mo|ram|kho to|"
@@ -108,9 +117,52 @@ def _plain(question: str) -> str:
     return " ".join(plain.split())
 
 
+def _options(name: str, question: str) -> set[str]:
+    if name in ("bo kho", "thit bo kho"):
+        if re.search(r"\bbò khô\b", question.casefold()):
+            return {"nin_vpf_000447", "nin_7075"}
+        if re.search(r"\bbò kho\b", question.casefold()):
+            return {"nin_vpf_000053"}
+    return _NAMES[name]
+
+
+def _meal_weights(question, matches, nutrients):
+    # Only sum explicit mass-first clauses. No distributing a single quantity
+    # over an unspecified list or guessing the order of the foods.
+    if len(nutrients) != 1 or "other" in nutrients or len(matches) not in (2, 3):
+        return ()
+    text = fold_vietnamese(question)
+    parts = re.split(r"\s+va\s+|\s*\+\s*", text)
+    if len(parts) != len(matches):
+        return ()
+    weights = {}
+    for part, match in zip(parts, matches, strict=True):
+        amounts = list(_MASS.finditer(part))
+        if len(amounts) != 1 or question_key(part[amounts[0].end():]) != match[0]:
+            return ()
+        keys = [k for k in _options(match[0], question) if BASES.get(k) == "100g"]
+        if len(keys) != 1 or keys[0] in weights:
+            return ()
+        number, unit = amounts[0].groups()
+        if len(number) > 8:
+            return ()
+        weight = Decimal(number.replace(",", ".")) * (1000 if unit == "kg" else 1)
+        if not 0 < weight <= 5000:
+            return ()
+        weights[keys[0]] = weight
+    return tuple(weights.items())
+
+
 def food_lookup(question: str) -> FoodLookup:
+    question = unicodedata.normalize("NFC", question)
     plain = _plain(question)
     matches = list(_PATTERN.finditer(plain))
+    if not matches and re.search(
+        r"\b\d+(?:[.,]\d+)?\s*(?:kg|g|gr|gam|grams?)\s+\w+", fold_vietnamese(question)
+    ) and not re.search(
+        r"\b(nhan|san pham|barcode|hop|chai|nay|khau phan|tren|moi|ngay)\b", plain
+    ):
+        return FoodLookup(frozenset({"unknown_dish"}), frozenset(), "unavailable")
     if not matches and (guide := guide_key(plain)):
         return FoodLookup(frozenset({guide}), frozenset(), "guide")
     if not matches and not re.search(r"\b(nhan|san pham|barcode|hop|chai|nay)\b", plain) and re.search(
@@ -141,7 +193,7 @@ def food_lookup(question: str) -> FoodLookup:
     portion = bool(_PORTION.search(rest))
     resolved = set()
     for match in matches:
-        options = _NAMES[match[0]]
+        options = _options(match[0], question)
         desired = "100g" if amounts else "portion"
         resolved.update({k for k in options if BASES.get(k) == desired} or options)
     keys = frozenset(resolved)
@@ -162,8 +214,18 @@ def food_lookup(question: str) -> FoodLookup:
         # Quantities apply to a single identified food or a shared reference mass.
         leftover = _MASS.sub(" ", fold_vietnamese(question))
         remaining = without_food_names(question_key(leftover))
+        total = bool(re.search(r"\btong\b", plain))
+        combine = total or bool(re.search(r"\bso sanh\b", plain))
+        weights = _meal_weights(question, matches, nutrients) if combine and len(amounts) > 1 else ()
+        if weights:
+            grams = None
         invalid_quantity = (
-            len(amounts) > 1 or (grams is not None and (not 0 < grams <= 5000 or bases != {"100g"}))
+            (len(amounts) > 1 and not weights)
+            or (total and len(matches) > 1 and not weights)
+            or (grams is not None and (not 0 < grams <= 5000 or bases != {"100g"}))
+            or re.search(r"\b\d+\w+|\b\d+\s*(?:mg|mcg|ug|oz|lb|lbs|l|dl|cl|kg|g|gr|gam|grams?)\b", remaining)
+            or re.search(r"\btao (tau|my|do|xanh|nhat|uc)\b|\bbo dau phong\b", plain)
+            or re.search(r"\d[.,]\d{3}\s*(?:k?g|gr|gam|grams?)\b", fold_vietnamese(question))
             or re.search(r"\b(ml|lit|nua|vai|hai|ba|bon|nam|lang|can|ta|kg|muong|thia)\b|\b\d+\s*ml\b", remaining)
             or re.search(r"\b(?!1\b)\d+\b", remaining)
             or re.search(r"[-−/]\s*\d|\d\s*[-–/]\s*\d|\d[.,]\d{3}\s*[gG]", question)
@@ -174,14 +236,18 @@ def food_lookup(question: str) -> FoodLookup:
         unsupported = _UNSUPPORTED.search(
             remainder.replace("bot duong", "").replace("ham luong", "")
         )
+        if ("thit bo kho" in named or "bo kho" in named) and not re.search(r"\bbò kh[oô]\b", question.casefold()):
+            return FoodLookup(keys, nutrients, "ambiguous")
         if medical or invalid_quantity or unsupported or len(keys) > 3 or len(bases) > 1:
             view = "unavailable"
         else:
             view = "composition"
-        return FoodLookup(keys, nutrients, view, grams)
-    prepared = re.search(r"\b(nuoc ep|sinh to|kho|luoc|xao|vien nen|phoi|say)\b", rest)
+        return FoodLookup(keys, nutrients, view, grams, weights, total)
+    prepared = re.search(r"\b(nuoc ep|sinh to|kho|luoc|xao|vien nen|phoi|say|ap chao|hun khoi)\b", rest)
     if view == "composition":
         prepared = prepared or re.search(r"\b(nuoc|canh|nau|vien|bot|sot|ca|fish|hai san)\b", remainder)
+    if re.search(r"\b\d+\s*(?:mg|ml|mcg|oz|lb|l|ug)\b|\b\d+[a-z]+\b", _MASS.sub("", fold_vietnamese(question))):
+        prepared = True
     if medical or prepared or (amounts and (len(amounts) != 1 or grams != 100)):
         view = "unavailable"
     return FoodLookup(keys, nutrients, view)

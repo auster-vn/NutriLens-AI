@@ -13,7 +13,7 @@ from app.core.models import RagAnswerAudit, User
 from app.core.security import validate_barcode
 from app.products.catalog import label_owner, resolve_product
 from app.products.service import product_to_schema
-from app.rag.runtime import answer_with_retrieval, retrieve
+from app.rag.runtime import answer_with_retrieval, follow_up_query, retrieve
 from app.rag.service import classify_route
 from app.schemas.rag import ChatRequest, ChatResponse, Citation, RagSearchOut, RagSearchRequest
 
@@ -84,12 +84,29 @@ async def chat(
                 if exc.status_code not in {404, 502}:
                     raise
     async with standalone_rag_session(session) as serving:
-        answer = await answer_with_retrieval(serving, request.question, request.barcode, product=product)
+        question = request.question
+        if request.follow_up and not request.barcode:
+            context = request.follow_up
+            question = follow_up_query(question, context.food_key, context.nutrients) or question
+        answer = await answer_with_retrieval(serving, question, request.barcode, product=product)
+        if request.barcode:
+            answer.follow_up = None
         serving.add(
             RagAnswerAudit(
                 user_id=user.id if user else None,
                 question_hash=sha256(request.question.strip().lower().encode()).hexdigest(),
                 route=answer.route,
+                diagnostics={
+                    "strategy": answer.retrieval_strategy,
+                    "release": answer.release_version or (answer.retrieval_trace or {}).get("corpus_version"),
+                    "label_version": (answer.product_evidence or {}).get("version"),
+                    "partial": answer.partial,
+                    "reason": (answer.retrieval_trace or {}).get("reason") or (
+                        "incomplete" if answer.partial else "insufficient" if answer.abstained else "answered"
+                    ),
+                    "retrieval_ms": answer.retrieval_ms,
+                    "follow_up": question != request.question,
+                },
                 abstained=answer.abstained,
                 citation_count=len(answer.citations),
                 latency_ms=round((perf_counter() - started_at) * 1000),

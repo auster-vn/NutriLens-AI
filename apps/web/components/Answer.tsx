@@ -12,6 +12,7 @@ type Reading = {
   note?: string | null;
 };
 export type ChatResult = {
+  follow_up?: { food_key: string; nutrients: string[] } | null;
   route: string;
   product_evidence?: { barcode: string; version: string | null; source: string; stale: boolean } | null;
   answer: string;

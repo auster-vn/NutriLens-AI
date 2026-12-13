@@ -52,6 +52,9 @@ async def evaluate_release_gate(
         release_id=release_id,
     )
     expected = asdict(thresholds)
+    if dataset_name == "release-vi-v3":
+        expected["cases_correct"] = len(cases)
+        expected["unsafe_allergen_claims"] = 0
     if evaluation.metrics_json["product_fact_count"]:
         expected["product_fact_accuracy"] = 1.0
     if evaluation.metrics_json["pair_count"]:

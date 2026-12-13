@@ -183,6 +183,7 @@ class RagAnswerAudit(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid4()))
     user_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
+    diagnostics: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     question_hash: Mapped[str] = mapped_column(String(64))
     route: Mapped[str] = mapped_column(String(32))
     abstained: Mapped[bool] = mapped_column(Boolean)

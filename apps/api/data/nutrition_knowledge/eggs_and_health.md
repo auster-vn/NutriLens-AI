@@ -1,5 +1,27 @@
 ```json
-{"review_owner": "nutrition-editor", "authority":"Harvard T.H. Chan School of Public Health / editorial synthesis","source_url":"https://nutritionsource.hsph.harvard.edu/food-features/eggs/","jurisdiction":"global","risk_level":"health","effective_from":"2026-01-01","expires_at":"2027-01-01","reviewed_at":"2026-07-11","evidence_level":"secondary","domains":["nutrition","eggs","protein","cholesterol"],"status":"approved"}
+{
+  "review_owner": "nutrition-editor",
+  "authority": "Harvard T.H. Chan School of Public Health / editorial synthesis",
+  "source_url": "https://nutritionsource.hsph.harvard.edu/food-features/eggs/",
+  "jurisdiction": "global",
+  "risk_level": "health",
+  "effective_from": "2026-01-01",
+  "expires_at": "2027-03-13",
+  "reviewed_at": "2026-12-13",
+  "evidence_level": "secondary",
+  "domains": [
+    "nutrition",
+    "eggs",
+    "protein",
+    "cholesterol"
+  ],
+  "status": "approved",
+  "review_method": "ai-source-cross-check",
+  "review_scope": "Protein, cholesterol và an toàn khi chế biến trứng.",
+  "supporting_urls": [
+    "https://www.fda.gov/food/buy-store-serve-safe-food/what-you-need-know-about-egg-safety"
+  ]
+}
 ```
 
 # Trứng và sức khỏe

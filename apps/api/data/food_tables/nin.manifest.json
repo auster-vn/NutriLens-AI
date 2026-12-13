@@ -1,0 +1,446 @@
+{
+  "accepted": 1205,
+  "csv_sha256": "9d5db88fb8455f78ceea6f78d12c6d3bad9d0c724474cc4178058ddcacc9cba6",
+  "excluded": 704,
+  "inputs": [
+    {
+      "count": 853,
+      "page": 1,
+      "sha256": "bf080dde60f7c5c1ee00d266e12f0d5928a3f7abb2601ee4f0019d9b3f367235",
+      "total": 853
+    },
+    {
+      "count": 1000,
+      "page": 1,
+      "sha256": "48b97b8fd37c491ca4e36a6987478acf2444081e75d0d52a22771b1258cacd38",
+      "total": 1092
+    },
+    {
+      "count": 92,
+      "page": 2,
+      "sha256": "fcfc9589b7360836bf62a13f51fedf022c4413d5f419a2d0b1b119b6000548d1",
+      "total": 1092
+    }
+  ],
+  "rejected": [
+    "15037",
+    "15074",
+    "3017011",
+    "7096",
+    "7120",
+    "8075002",
+    "8075003",
+    "8075014",
+    "8076003",
+    "8076014",
+    "VPF-000471",
+    "VPF-000462",
+    "VPF-000360",
+    "VPF-000343",
+    "VPF-000341",
+    "VPF-000337",
+    "VPF-000322",
+    "VPF-000320",
+    "VPF-000317",
+    "VPF-000302",
+    "VPF-000285",
+    "VPF-000248",
+    "VPF-000207",
+    "VPF-000166",
+    "VPF-000153",
+    "VPF-000143",
+    "VPF-000141",
+    "VPF-000133",
+    "VPF-000129",
+    "VPF-000062",
+    "VPF-000047",
+    "VPF-000019",
+    "SFF-111032",
+    "SFF-112034",
+    "SFF-112033",
+    "SFF-113013"
+  ],
+  "schema": 2,
+  "sugar": {
+    "10001": "above_carbohydrate",
+    "10002": "technical_check",
+    "10005": "above_carbohydrate",
+    "10006": "above_carbohydrate",
+    "10007": "technical_check",
+    "10009": "missing_reference",
+    "1007": "technical_check",
+    "1007014": "technical_check",
+    "1008": "technical_check",
+    "1024002": "missing",
+    "1027014": "technical_check",
+    "1032": "technical_check",
+    "1041002": "missing",
+    "1043002": "missing",
+    "15078": "above_carbohydrate",
+    "2003002": "missing",
+    "2004014": "missing",
+    "2005002": "missing",
+    "2007002": "missing",
+    "2008002": "missing",
+    "2008014": "missing",
+    "2012002": "missing",
+    "2013002": "missing",
+    "2014002": "missing",
+    "2026002": "missing",
+    "3015": "technical_check",
+    "3020": "technical_check",
+    "3020011": "technical_check",
+    "3025002": "missing",
+    "3036002": "missing",
+    "3037002": "missing",
+    "3039002": "missing",
+    "3041011": "technical_check",
+    "3042011": "technical_check",
+    "3043011": "technical_check",
+    "3044011": "technical_check",
+    "3046011": "technical_check",
+    "4001002": "missing",
+    "4002002": "missing",
+    "4003002": "missing",
+    "4004002": "missing",
+    "4007002": "technical_check",
+    "4009002": "missing",
+    "4010": "technical_check",
+    "4010002": "technical_check",
+    "4011": "technical_check",
+    "4011002": "technical_check",
+    "4014": "technical_check",
+    "4015": "technical_check",
+    "4015002": "technical_check",
+    "4016": "technical_check",
+    "4016002": "technical_check",
+    "4018": "technical_check",
+    "4019": "technical_check",
+    "4019002": "technical_check",
+    "4020002": "missing",
+    "4021": "technical_check",
+    "4021002": "technical_check",
+    "4027": "technical_check",
+    "4029002": "missing",
+    "4030002": "missing",
+    "4031": "technical_check",
+    "4036": "technical_check",
+    "4036002": "technical_check",
+    "4039": "technical_check",
+    "4042": "above_carbohydrate",
+    "4045": "technical_check",
+    "4052": "technical_check",
+    "4053": "technical_check",
+    "4054002": "missing",
+    "4055002": "missing",
+    "4061": "technical_check",
+    "4063": "technical_check",
+    "4066002": "missing",
+    "4067": "technical_check",
+    "4068": "technical_check",
+    "4072002": "missing",
+    "4073002": "missing",
+    "4074002": "missing",
+    "4075": "technical_check",
+    "4076002": "missing",
+    "4080002": "missing",
+    "4083002": "missing",
+    "4096": "technical_check",
+    "4096002": "technical_check",
+    "4098": "technical_check",
+    "4098002": "technical_check",
+    "4099": "technical_check",
+    "4099002": "technical_check",
+    "4100": "technical_check",
+    "4100002": "technical_check",
+    "4103": "technical_check",
+    "4108002": "missing",
+    "4109002": "missing",
+    "4110002": "missing",
+    "4130": "technical_check",
+    "4133": "technical_check",
+    "4134": "technical_check",
+    "4134002": "technical_check",
+    "4135": "technical_check",
+    "4135002": "technical_check",
+    "4139": "pending_review",
+    "5002": "technical_check",
+    "5006": "technical_check",
+    "5010": "above_carbohydrate",
+    "5011": "above_carbohydrate",
+    "5012": "above_carbohydrate",
+    "5015": "above_carbohydrate",
+    "5016": "above_carbohydrate",
+    "5017": "technical_check",
+    "5020": "above_carbohydrate",
+    "5023": "technical_check",
+    "5024": "technical_check",
+    "5027": "above_carbohydrate",
+    "5031": "technical_check",
+    "5032": "technical_check",
+    "5037": "technical_check",
+    "5040": "technical_check",
+    "5042": "technical_check",
+    "5051": "technical_check",
+    "5052": "above_carbohydrate",
+    "5053": "above_carbohydrate",
+    "5055": "technical_check",
+    "5056": "technical_check",
+    "5060": "technical_check",
+    "7029002": "missing",
+    "7032002": "missing",
+    "7040002": "missing",
+    "7041002": "missing",
+    "7042002": "missing",
+    "7044002": "missing",
+    "7047002": "missing",
+    "7049002": "missing",
+    "7050002": "missing",
+    "7054002": "missing",
+    "7055002": "missing",
+    "7056002": "missing",
+    "7057002": "missing",
+    "7058002": "missing",
+    "7083002": "missing",
+    "7084002": "missing",
+    "7085002": "missing",
+    "7087002": "missing",
+    "7088002": "missing",
+    "7090002": "missing",
+    "7094003": "missing",
+    "7105002": "missing",
+    "7106002": "missing",
+    "7107002": "missing",
+    "7113002": "missing",
+    "7113003": "missing",
+    "7115003": "missing",
+    "8040003": "missing",
+    "8040014": "missing",
+    "8041002": "missing",
+    "8043003": "missing",
+    "8044002": "missing",
+    "8044003": "missing",
+    "8044014": "missing",
+    "8051002": "missing",
+    "8051014": "missing",
+    "8064008": "missing",
+    "8070002": "missing",
+    "8081003": "missing",
+    "8081014": "missing",
+    "9001": "technical_check",
+    "9002": "technical_check",
+    "9003": "technical_check",
+    "9004": "technical_check",
+    "9007": "technical_check"
+  },
+  "verify_zeros": [
+    [
+      "15046",
+      "fibre-total-dietary"
+    ],
+    [
+      "15047",
+      "fibre-total-dietary"
+    ],
+    [
+      "15053",
+      "fibre-total-dietary"
+    ],
+    [
+      "15055",
+      "fibre-total-dietary"
+    ],
+    [
+      "VPF-000474",
+      "cholesterol"
+    ],
+    [
+      "VPF-000475",
+      "chat-beo"
+    ],
+    [
+      "VPF-000476",
+      "chat-xo"
+    ],
+    [
+      "VPF-000472",
+      "chat-beo"
+    ],
+    [
+      "VPF-000469",
+      "chat-beo"
+    ],
+    [
+      "VPF-000469",
+      "cholesterol"
+    ],
+    [
+      "VPF-000465",
+      "chat-beo"
+    ],
+    [
+      "VPF-000465",
+      "cholesterol"
+    ],
+    [
+      "VPF-000465",
+      "kem"
+    ],
+    [
+      "VPF-000466",
+      "chat-beo"
+    ],
+    [
+      "VPF-000466",
+      "cholesterol"
+    ],
+    [
+      "VPF-000466",
+      "chat-xo"
+    ],
+    [
+      "VPF-000468",
+      "chat-dam"
+    ],
+    [
+      "VPF-000468",
+      "chat-beo"
+    ],
+    [
+      "VPF-000468",
+      "cholesterol"
+    ],
+    [
+      "VPF-000464",
+      "cholesterol"
+    ],
+    [
+      "VPF-000453",
+      "cholesterol"
+    ],
+    [
+      "VPF-000453",
+      "vitamin-c"
+    ],
+    [
+      "VPF-000454",
+      "cholesterol"
+    ],
+    [
+      "VPF-000452",
+      "cholesterol"
+    ],
+    [
+      "VPF-000450",
+      "cholesterol"
+    ],
+    [
+      "VPF-000449",
+      "cholesterol"
+    ],
+    [
+      "VPF-000445",
+      "carbohydrate"
+    ],
+    [
+      "VPF-000445",
+      "chat-xo"
+    ],
+    [
+      "VPF-000445",
+      "vitamin-c"
+    ],
+    [
+      "VPF-000446",
+      "chat-xo"
+    ],
+    [
+      "VPF-000444",
+      "chat-xo"
+    ],
+    [
+      "VPF-000444",
+      "vitamin-c"
+    ],
+    [
+      "VPF-000448",
+      "cholesterol"
+    ],
+    [
+      "VPF-000447",
+      "chat-xo"
+    ],
+    [
+      "VPF-000447",
+      "vitamin-c"
+    ],
+    [
+      "VPF-000441",
+      "carbohydrate"
+    ],
+    [
+      "VPF-000441",
+      "chat-xo"
+    ],
+    [
+      "VPF-000441",
+      "vitamin-c"
+    ],
+    [
+      "VPF-000440",
+      "carbohydrate"
+    ],
+    [
+      "VPF-000440",
+      "chat-xo"
+    ],
+    [
+      "VPF-000440",
+      "vitamin-c"
+    ],
+    [
+      "VPF-000443",
+      "chat-xo"
+    ],
+    [
+      "VPF-000443",
+      "vitamin-c"
+    ],
+    [
+      "VPF-000437",
+      "carbohydrate"
+    ],
+    [
+      "VPF-000437",
+      "chat-xo"
+    ],
+    [
+      "VPF-000437",
+      "vitamin-c"
+    ],
+    [
+      "VPF-000439",
+      "carbohydrate"
+    ],
+    [
+      "VPF-000439",
+      "chat-xo"
+    ],
+    [
+      "VPF-000439",
+      "vitamin-c"
+    ],
+    [
+      "VPF-000436",
+      "chat-xo"
+    ],
+    [
+      "VPF-000436",
+      "vitamin-c"
+    ],
+    [
+      "SFF-223025",
+      "cholesterol"
+    ]
+  ]
+}

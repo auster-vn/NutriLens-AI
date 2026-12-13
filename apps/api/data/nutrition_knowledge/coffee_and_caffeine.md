@@ -1,5 +1,24 @@
 ```json
-{"review_owner": "nutrition-editor", "authority":"U.S. Food and Drug Administration / editorial synthesis","source_url":"https://www.fda.gov/consumers/consumer-updates/spilling-beans-how-much-caffeine-too-much","jurisdiction":"global","risk_level":"health","effective_from":"2026-01-01","expires_at":"2027-01-01","reviewed_at":"2026-07-11","evidence_level":"primary","domains":["nutrition","coffee","caffeine","beverages"],"status":"approved"}
+{
+  "review_owner": "nutrition-editor",
+  "authority": "U.S. Food and Drug Administration / editorial synthesis",
+  "source_url": "https://www.fda.gov/consumers/consumer-updates/spilling-beans-how-much-caffeine-too-much",
+  "jurisdiction": "global",
+  "risk_level": "health",
+  "effective_from": "2026-01-01",
+  "expires_at": "2027-03-13",
+  "reviewed_at": "2026-12-13",
+  "evidence_level": "primary",
+  "domains": [
+    "nutrition",
+    "coffee",
+    "caffeine",
+    "beverages"
+  ],
+  "status": "approved",
+  "review_method": "ai-source-cross-check",
+  "review_scope": "Mức tham khảo đối với người lớn, độ nhạy và tác dụng không mong muốn."
+}
 ```
 
 # Cà phê và caffeine

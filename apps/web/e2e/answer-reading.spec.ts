@@ -168,3 +168,27 @@ test("both comparison values fit a small screen and disappear when the goal chan
   await page.getByLabel("Ưu tiên").selectOption("high_protein");
   await expect(table).toHaveCount(0);
 });
+
+test("a short follow-up recalculates only the previous identified food", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto("/chat?food=uc-ga");
+  await expect(page.locator(".assistant dd").first()).toHaveText("34,29 g");
+  const input = page.getByLabel("Câu hỏi của bạn");
+  await input.fill("Còn 200gr thì sao?");
+  await input.press("Control+Enter");
+  const next = page.locator(".assistant").nth(1);
+  await expect(next.locator(".portion")).toHaveText("200 g phần ăn được");
+  await expect(next.locator("dd")).toHaveText("45,72 g");
+  await input.fill("150 grams ức gà có bao nhiêu đạm và đường?");
+  await input.press("Control+Enter");
+  const third = page.locator(".assistant").nth(2);
+  await expect(third).toContainText("Chưa có số liệu về đường tổng số");
+  await expect(third.locator("dd")).toHaveText("34,29 g");
+  await input.fill("So sánh đạm của 100g ức gà và 150g cá hồi");
+  await input.press("Control+Enter");
+  await expect(page.locator(".assistant").nth(3).locator(".difference")).toContainText("10,14 g");
+  await input.fill("Còn 100g thì sao?");
+  await input.press("Control+Enter");
+  await expect(page.locator(".assistant").nth(4)).toContainText("món nào");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});

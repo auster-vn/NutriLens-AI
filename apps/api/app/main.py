@@ -17,6 +17,7 @@ from app.core.database import engine
 from app.core.rate_limit import enforce_rate_limit
 from app.core.schema import initialize_schema
 from app.dashboard.router import router as dashboard_router
+from app.data.freshness import check_daily
 from app.favorites.router import router as favorites_router
 from app.meal.router import router as meal_router
 from app.observability.metrics import registry as metrics_registry
@@ -47,11 +48,15 @@ async def lifespan(application: FastAPI):
     application.state.schema_error = None
     schema_task = asyncio.create_task(initialize_schema_in_background(application))
     application.state.schema_task = schema_task
+    review = asyncio.create_task(check_daily(schema_task))
     worker = asyncio.create_task(run_worker(schema_task))
     try:
         async with open_product_pool():
             yield
     finally:
+        review.cancel()
+        with suppress(asyncio.CancelledError):
+            await review
         worker.cancel()
         with suppress(asyncio.CancelledError):
             await worker

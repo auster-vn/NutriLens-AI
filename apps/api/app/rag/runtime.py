@@ -16,7 +16,7 @@ from app.rag.contracts import IndexedChunk, RetrievalHit, SourceDocument
 from app.rag.embeddings import EmbeddingProvider, create_embedding_provider
 from app.rag.experiment import RetrievalExperiment
 from app.rag.food_lookup import food_lookup
-from app.rag.food_tables import BASES, table_answer, vegetable_reading
+from app.rag.food_tables import BASES, TABLES, UNITS, table_answer, vegetable_reading
 from app.rag.pipeline import current_knowledge, source_rejection
 from app.rag.retrieval import HybridRetriever
 from app.rag.service import (
@@ -28,7 +28,7 @@ from app.rag.service import (
     refers_to_label,
     split_explanation,
 )
-from app.rag.text import question_key
+from app.rag.text import fold_vietnamese, question_key
 from app.schemas.products import ProductOut
 from app.schemas.rag import ChatResponse, Citation, CitationPassage, NutritionReading
 
@@ -41,6 +41,35 @@ class RetrievalContext:
     release_version: str | None
     retrieval_ms: float
     trace: dict
+
+
+# Explicit topic questions need an eligible document about that topic.
+# Do not let a match on "nhãn", "ăn" or "sức khỏe" stand in for it.
+_TOPICS = (
+    (r"nutri ?score", "nutriscore"),
+    (r"di ung|allergens?", "allergens"),
+    (r"ca phe|caffeine|cafe|coffee", "coffee"),
+    (r"vegan|vegetarian", "vegan"),
+    (r"yen mach qua dem|overnight oatmeal", "overnight oatmeal"),
+    (r"yogurt|sua chua|yen mach", "breakfast"),
+    (r"ca hoi|hai san|do bien|an ca|omega 3|fish", "fish"),
+    (r"trung|eggs?", "eggs"),
+    (r"han dung|het han|bao quan|expiry", "storage"),
+)
+
+
+def topic_scope(question: str) -> str | None:
+    plain = question_key(question)
+    for pattern, topic in _TOPICS:
+        if re.search(r"\b(?:" + pattern + r")\b", plain):
+            return topic
+    if re.search(r"\b(natri|sodium)\b", plain) and re.search(r"\b(muoi|salt)\b", plain):
+        return "sodium"
+    if re.search(r"\b(so sanh nhan|doc (?:bang |nhan )?dinh duong|cung mau so|cung khoi luong|quang cao)\b", plain):
+        return "label"
+    if re.search(r"\b(duong cao|xem duong tren nhan)\b", plain) and "tre" not in plain.split():
+        return "sugar"
+    return None
 
 
 async def retrieve(
@@ -79,8 +108,16 @@ async def retrieve(
         trace = {
             "candidate_count": len(retriever.chunks), "returned_count": len(hits), "corpus_version": corpus_version,
         }
+    trace["candidate_sources"] = list(dict.fromkeys(h.chunk.source_filename for h in hits))[:10]
     # Feature hashing adds recall but lexical evidence remains the safety gate.
     hits = [hit for hit in hits if hit.lexical_score > 0]
+    if hits and not food_lookup(question).keys and (topic := topic_scope(question)):
+        hits = [h for h in hits if topic in h.chunk.metadata.get("domains", ())]
+        if topic == "sodium":
+            hits = [h for h in hits if "hypertension" not in h.chunk.metadata.get("domains", ())]
+        if topic == "sugar":
+            hits = [h for h in hits if "nhan" in question_key(h.chunk.source_title).split()]
+        trace["topic"] = topic
     if hits and not food_lookup(question).keys:
         relative_floor = hits[0].fused_score * 0.72
         hits = [hit for hit in hits if hit.fused_score >= relative_floor]
@@ -92,6 +129,26 @@ async def retrieve(
         retrieval_ms=round((perf_counter() - started) * 1000, 2),
         trace={**trace, "ranked_sources": [hit.chunk.source_filename for hit in hits[:limit]]},
     )
+
+
+_FOOD_NAMES = {s.metadata["food_key"]: s.metadata["food_name"] for s in TABLES if s.metadata["basis"] == "100g"}
+_TERMS = {key: unit.partition(" ")[2] or "kcal" for key, unit in UNITS.items()}
+_TERMS["sugar"] = "đường"
+
+
+def follow_up_query(question: str, food_key: str, nutrients: list[str]) -> str | None:
+    # A mass-only follow-up can reuse a food ID and nutrient selection. Never accept
+    # prior values, source text or purported nutritional values from client state.
+    match = re.fullmatch(r"(?:con |the |vay )?(\d+(?:[.,]\d+)?\s*(?:kg|g|gr|gam|grams?))"
+                         r"(?: thi sao| thi the nao)?[?.! ]*", fold_vietnamese(question.strip()))
+    if not match or food_key not in _FOOD_NAMES or not set(nutrients) <= _TERMS.keys():
+        return None
+    terms = " và ".join(_TERMS[k] for k in nutrients)
+    expanded = f"{match[1]} {_FOOD_NAMES[food_key]} {terms}".strip()
+    lookup = food_lookup(expanded)
+    if lookup.keys == {food_key} and lookup.nutrients == set(nutrients):
+        return expanded
+    return None
 
 
 async def answer_with_retrieval(
@@ -164,6 +221,9 @@ def _direct_answer(
 async def _knowledge_answer(
     session: AsyncSession, question: str, route: str, *, release_id: str | None, require_heading: bool = False,
 ) -> ChatResponse:
+    if re.fullmatch(r"(?:con |the |vay )?\d+(?:[.,]\d+)?\s*(?:kg|g|gr|gam|grams?)(?: thi sao| thi the nao)?[?.! ]*",
+                    fold_vietnamese(question.strip())):
+        return _direct_answer(route, "Bạn muốn tính lượng này cho món nào?", "clarify_food")
     if is_unrelated_homonym(question):
         return _direct_answer(route, "Mình chưa có đủ nguồn đáng tin trong kho kiến thức để trả lời chắc chắn.",
                               "outside_knowledge")
@@ -189,12 +249,19 @@ async def _knowledge_answer(
         if lookup.keys:
             message = ("Mình chưa có số liệu cho đúng thực phẩm và dạng chế biến bạn hỏi."
                        if lookup.nutrients else "Mình chưa có dữ liệu phù hợp để kết luận về món hoặc thực phẩm này.")
+        context.trace["reason"] = (
+            "ambiguous_food" if lookup.view == "ambiguous" else
+            "unsupported_input" if lookup.view == "unavailable" else
+            "missing_food_evidence" if lookup.keys else "missing_topic_evidence"
+        )
         if "unknown_dish" in lookup.keys:
             message = "Mình chưa có mẫu đáng tin cho món này. Bạn có thể hỏi riêng từng thành phần theo gam."
         if lookup.keys.intersection(BASES):
             if re.search(r"\b(chua benh|dieu tri|benh|thuoc|di ung|lieu dung)\b", key):
                 message = ("Bảng thành phần chỉ cho biết lượng chất dinh dưỡng trong món ăn. "
                            "Hãy hỏi bác sĩ hoặc chuyên gia dinh dưỡng về trường hợp của bạn.")
+            elif lookup.view == "ambiguous":
+                message = "Bạn muốn hỏi thịt bò khô hay món bò kho? Hãy ghi rõ tên có dấu và lượng ăn."
             elif "sugar" in lookup.nutrients and lookup.view == "composition":
                 message = ("Chưa có số liệu đường tổng số cho món này. Lượng carbohydrate bao gồm nhiều thành "
                            "phần nên không thể dùng thay cho lượng đường. Nếu có bao bì, hãy xem dòng Đường tổng số.")
@@ -232,16 +299,27 @@ async def _knowledge_answer(
         f"{' '.join(p.snippet for p in entry.passages)} [{i}]" for i, entry in enumerate(citations, 1)
     )
     reading = None
+    follow_up = None
+    partial = False
     if lookup.keys.intersection(BASES):
-        result = table_answer(hits, citations, lookup.nutrients, lookup.grams)
-        if result:
-            answer, reading = result
+        result = table_answer(hits, citations, lookup.nutrients, lookup.grams, lookup.weights, lookup.total)
+        if not result or {h.chunk.metadata.get("food_key") for h in hits
+                          if h.chunk.source_filename in {c.source for c in citations}} != lookup.keys:
+            return _direct_answer(route, "Chưa đối chiếu được số liệu với nguồn của món này.", "unverified_food")
+        answer, reading = result
+        if len(citations) == 1:
+            meta = hits[0].chunk.metadata
+            partial = bool(lookup.nutrients.difference(meta["values"]))
+            if meta.get("basis") == "100g" and meta.get("food_key") in _FOOD_NAMES:
+                follow_up = {"food_key": meta["food_key"], "nutrients": sorted(lookup.nutrients)}
     elif lookup.keys and lookup.view in (None, "composition"):
         reading = vegetable_reading(hits, citations, lookup.nutrients)
     return ChatResponse(
         route=route,
         answer=answer,
         nutrition=reading,
+        follow_up=follow_up,
+        partial=partial,
         citations=citations,
         abstained=False,
         disclaimer=DISCLAIMER,
@@ -266,7 +344,7 @@ def snapshot_retriever(sources: list[SourceDocument]) -> tuple[HybridRetriever, 
     )
 
 
-@lru_cache(maxsize=2)
+@lru_cache(maxsize=16)
 def _snapshot_index(
     material: str, embedder: EmbeddingProvider, size: int, overlap: int,
     rrf_k: int, lexical_weight: float, semantic_weight: float,

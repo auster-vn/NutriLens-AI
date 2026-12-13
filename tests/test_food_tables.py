@@ -21,7 +21,10 @@ def test_all_table_records_have_valid_units_identity_and_basis():
         query = ("100g " if meta["basis"] == "100g" else "") + meta["food_name"]
         for q in (query, question_key(query)):
             match = food_lookup(q)
-            assert match.view == "composition" and meta["food_key"] in match.keys, q
+            if q in ("100g thit bo kho", "thit bo kho"):
+                assert match.view == "ambiguous" and not match.accepts(meta), q
+            else:
+                assert match.view == "composition" and meta["food_key"] in match.keys, q
             assert classify_route(q) == "rag", q
 
 

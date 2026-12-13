@@ -5,6 +5,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 SQLITE_COMPAT_MIGRATIONS = [
+    "alter table rag_answer_audit add column diagnostics JSON",
     "alter table product_cache add column raw_summary JSON",
     "alter table product_cache add column completeness_score FLOAT default 0",
     "alter table product_cache add column cached_at DATETIME default CURRENT_TIMESTAMP",
@@ -34,6 +35,7 @@ SQLITE_COMPAT_MIGRATIONS = [
 ]
 
 POSTGRES_VECTOR_BOOTSTRAP = [
+    "alter table rag_answer_audit add column if not exists diagnostics JSON",
     "alter table user_profiles add column if not exists biological_sex VARCHAR(16)",
     "alter table user_profiles add column if not exists age INTEGER",
     "alter table user_profiles add column if not exists height_cm DOUBLE PRECISION",
