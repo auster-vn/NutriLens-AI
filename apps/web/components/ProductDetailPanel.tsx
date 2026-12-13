@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+import { useAuth } from "./AuthProvider";
 import { useEffect, useState } from "react";
 
 import { Heart, PackagePlus, CheckCircle } from "lucide-react";
@@ -7,6 +9,9 @@ import { apiFetch, toUserMessage, type ProductWithScore } from "@/lib/api";
 import { LabelActions, ProductSummary } from "./ProductSummary";
 
 export function ProductDetailPanel({ barcode, version }: { barcode: string; version?: string }) {
+  const { user, loading } = useAuth();
+  const [saving, setSaving] = useState<"pantry" | "favorite" | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [data, setData] = useState<ProductWithScore | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [flash, setFlash] = useState<string | null>(null);
@@ -17,9 +22,10 @@ export function ProductDetailPanel({ barcode, version }: { barcode: string; vers
   }
 
   async function addToPantry() {
-    if (!data) return;
+    if (!data || saving) return;
     setError(null);
     try {
+      setSaving("pantry");
       await apiFetch("/api/pantry", {
         method: "POST",
         body: JSON.stringify({
@@ -33,17 +39,22 @@ export function ProductDetailPanel({ barcode, version }: { barcode: string; vers
       showFlash("Đã thêm vào tủ đồ");
     } catch (err) {
       setError(toUserMessage(err, "Không thể thêm sản phẩm vào tủ đồ."));
+    } finally {
+      setSaving(null);
     }
   }
 
   async function addFavorite() {
-    if (!data) return;
+    if (!data || saving) return;
     setError(null);
     try {
+      setSaving("favorite");
       await apiFetch(`/api/favorites/${data.product.barcode}`, { method: "POST" });
       showFlash("Đã lưu vào yêu thích");
     } catch (err) {
       setError(toUserMessage(err, "Không thể lưu sản phẩm yêu thích."));
+    } finally {
+      setSaving(null);
     }
   }
 
@@ -63,71 +74,70 @@ export function ProductDetailPanel({ barcode, version }: { barcode: string; vers
     return () => {
       active = false;
     };
-  }, [barcode, version]);
+  }, [barcode, version, attempt]);
 
   return (
-    <div className="page animate-slide-up">
-      {/* Header */}
-      <div className="header">
+    <div className="page product-page">
+      <header>
+        <h1>{data?.product.name || `Mã vạch ${barcode}`}</h1>
+        {data?.product.name && (
+          <p className="muted">{[data.product.brand, barcode].filter(Boolean).join(" · ")}</p>
+        )}
+      </header>
+      {error && (
         <div>
-          <p className="eyebrow">Chi tiết sản phẩm</p>
-          <h1>{data?.product.name ?? `Mã vạch ${barcode}`}</h1>
-          {data?.product.brand ? (
-            <p className="muted">
-              {data.product.brand} · {barcode}
-            </p>
-          ) : (
-            <p className="muted">{barcode}</p>
+          <p className="error" role="alert">
+            {error}
+          </p>
+          {!data && (
+            <button
+              className="button secondary"
+              onClick={() => {
+                setError(null);
+                setAttempt((n) => n + 1);
+              }}
+            >
+              Thử lại
+            </button>
           )}
         </div>
-      </div>
-
-      {/* Error */}
-      {error ? <p className="error">{error}</p> : null}
-
-      {/* Flash message */}
-      {flash ? (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 8,
-            padding: "10px 16px",
-            background: "var(--good-bg)",
-            border: "1px solid var(--line-solid)",
-            borderRadius: "var(--r)",
-            color: "var(--good)",
-            fontSize: 13.5,
-            fontWeight: 600,
-          }}
-        >
-          <CheckCircle size={16} />
+      )}
+      {flash && (
+        <div role="status" className="saved-notice">
+          <CheckCircle size={16} aria-hidden />
           {flash}
         </div>
-      ) : null}
-
-      {/* Action toolbar */}
-      <section className="entry-actions">
-        {data && <LabelActions product={data.product} />}
-        <button className="button secondary" onClick={addToPantry} disabled={!data}>
-          <PackagePlus size={15} />
-          Thêm vào tủ đồ
-        </button>
-        <button className="button secondary" onClick={addFavorite} disabled={!data}>
-          <Heart size={15} />
-          Lưu yêu thích
-        </button>
-      </section>
-
-      {/* Product data */}
+      )}
+      {data && (
+        <div className="entry-actions">
+          <LabelActions product={data.product} />
+          {user ? (
+            <>
+              <button className="button secondary" onClick={addToPantry} disabled={!!saving}>
+                <PackagePlus size={15} aria-hidden />
+                {saving === "pantry" ? "Đang thêm…" : "Thêm vào tủ đồ"}
+              </button>
+              <button className="button secondary" onClick={addFavorite} disabled={!!saving}>
+                <Heart size={15} aria-hidden />
+                {saving === "favorite" ? "Đang lưu…" : "Lưu yêu thích"}
+              </button>
+            </>
+          ) : (
+            !loading && (
+              <Link
+                className="reading-link"
+                href={`/auth?barcode=${data.product.barcode}${data.product.version_id ? "&version=" + data.product.version_id : ""}`}
+              >
+                Đăng nhập để lưu
+              </Link>
+            )
+          )}
+        </div>
+      )}
       {data ? (
         <ProductSummary data={data} showName={false} />
       ) : !error ? (
-        <section className="card">
-          <div className="loading-state" style={{ minHeight: 120 }}>
-            Đang tải dữ liệu sản phẩm…
-          </div>
-        </section>
+        <p role="status">Đang tải dữ liệu sản phẩm…</p>
       ) : null}
     </div>
   );

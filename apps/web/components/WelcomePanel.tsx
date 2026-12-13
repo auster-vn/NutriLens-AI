@@ -103,7 +103,7 @@ export function WelcomePanel() {
         </section>
       </div>
       <div className="demo-panel">
-        <p>Xem thử lịch sử quét, tủ đồ và thực đơn.</p>
+        <p>Tài khoản mẫu dùng chung. Đừng nhập thông tin cá nhân.</p>
         <button type="button" disabled={opening || loading} onClick={openDemo}>
           {opening ? "Đang mở…" : "Mở tài khoản mẫu"}
         </button>

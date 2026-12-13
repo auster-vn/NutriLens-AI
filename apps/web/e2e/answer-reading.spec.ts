@@ -123,3 +123,48 @@ test("a failed lookup preserves the question and permits a retry on the legacy r
   await expect(page.locator(".answer-text")).toContainText("Chưa có dữ liệu cho món này.");
   await expect(page.locator(".assistant")).toHaveCount(1);
 });
+
+test("both comparison values fit a small screen and disappear when the goal changes", async ({ page }) => {
+  const first = "4006381333931",
+    second = "3017620422003",
+    version = "a".repeat(64);
+  const product = (name: string, barcode: string, sugar: number) => ({
+    product: {
+      name,
+      barcode,
+      nutriments: { sugars_100g: sugar },
+      source: "open_food_facts",
+      allergens: [],
+      additives: [],
+    },
+    score: { warnings: [], good_points: [], missing_data: ["sodium_100g"] },
+  });
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.route("**/api/products/compare", (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({
+      barcode_a: first,
+      barcode_b: second,
+      version_a: version,
+    });
+    return route.fulfill({
+      json: {
+        recommendation: "Hai nhãn chênh nhau 0,4 g đường trên 100 g.",
+        product_a: product("Ngũ cốc yến mạch", first, 5.6),
+        product_b: product("Yến mạch hạt điều", second, 6),
+        dimensions: [
+          { key: "sugars_100g", label: "Đường (g/100 g)", a: 5.6, b: 6 },
+          { key: "sodium_100g", label: "Natri (g/100 g)", a: 0, b: null },
+        ],
+      },
+    });
+  });
+  await page.goto(`/compare?barcode=${first}&version=${version}`);
+  await page.getByLabel("Mã vạch B").fill(second);
+  await page.getByRole("button", { name: "So sánh", exact: true }).click();
+  const table = page.getByRole("table");
+  await expect(table.getByRole("cell")).toHaveText(["5,6", "6", "0", "—"]);
+  expect(await table.evaluate((el) => el.getBoundingClientRect().right <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByLabel("Ưu tiên").selectOption("high_protein");
+  await expect(table).toHaveCount(0);
+});

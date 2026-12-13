@@ -1,10 +1,12 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-import { Search, Video, VideoOff, ScanBarcode, History, ImageUp } from "lucide-react";
+import { Search, Video, VideoOff, ScanBarcode, ImageUp } from "lucide-react";
 
 import { ApiError, apiFetch, toUserMessage, type ProductWithScore } from "@/lib/api";
+import { comparisonUrl, readComparison, type Comparison, type Side } from "@/lib/comparison";
 import { ProductLabelRecovery } from "./ProductLabelRecovery";
 import { LabelActions, ProductSummary } from "./ProductSummary";
 import { ScanHistoryPanel } from "./ScanHistoryPanel";
@@ -22,9 +24,16 @@ export function BarcodeScanPanel() {
   const [error, setError] = useState<string | null>(null);
   const [historyVersion, setHistoryVersion] = useState(0);
   const [missingBarcode, setMissingBarcode] = useState<string | null>(null);
+  const [comparison, setComparison] = useState<{ pair: Comparison; side: Side } | null>(null);
   const lookupId = useRef(0);
   const resultRef = useRef<HTMLElement>(null);
-  useEffect(() => { if (result) resultRef.current?.focus(); }, [result]);
+  useEffect(() => {
+    if (!result || !resultRef.current) return;
+    const block = resultRef.current;
+    block.focus({ preventScroll: true });
+    if (block.getBoundingClientRect().top > window.innerHeight * 0.42)
+      block.scrollIntoView({ block: "start" });
+  }, [result]);
 
   const cameraRequest = useRef(0);
   useEffect(
@@ -36,11 +45,20 @@ export function BarcodeScanPanel() {
   );
 
   useEffect(() => {
-    const pending = sessionStorage.getItem("nutrilens.labelBarcode");
-    if (pending && sessionStorage.getItem("nutrilens.labelJob." + pending)) {
+    const query = window.location.search;
+    const side = new URLSearchParams(query).get("for");
+    if (side === "a" || side === "b") {
       // eslint-disable-next-line react-hooks/set-state-in-effect
-      setBarcode(pending);
-      setMissingBarcode(pending);
+      setComparison({ pair: readComparison(query), side });
+    }
+    try {
+      const pending = sessionStorage.getItem("nutrilens.labelBarcode");
+      if (pending && sessionStorage.getItem("nutrilens.labelJob." + pending)) {
+        setBarcode(pending);
+        setMissingBarcode(pending);
+      }
+    } catch {
+      // A blocked storage API only prevents resuming a previous upload.
     }
   }, []);
 
@@ -156,7 +174,12 @@ export function BarcodeScanPanel() {
   return (
     <div className="page scan-page">
       <header>
-        <h1>Quét hoặc nhập mã vạch</h1>
+        {comparison && (
+          <Link className="reading-link back-to-pair" href={comparisonUrl(comparison.pair)}>
+            Trở lại so sánh
+          </Link>
+        )}
+        <h1>{comparison ? "Quét mã " + comparison.side.toUpperCase() : "Quét hoặc nhập mã vạch"}</h1>
         <p className="muted">Xem thành phần, khẩu phần và các số liệu trên nhãn sản phẩm.</p>
       </header>
       <div className="scan-methods">
@@ -232,7 +255,9 @@ export function BarcodeScanPanel() {
           </button>
         </form>
       </div>
-      {barcodeFormat && <span className="scan-format">Đã nhận diện: {barcodeFormat.replaceAll("_", "-")}</span>}
+      {barcodeFormat && (
+        <span className="scan-format">Đã nhận diện: {barcodeFormat.replaceAll("_", "-")}</span>
+      )}
       {error && (
         <p role="alert" className="error">
           {error}
@@ -246,16 +271,32 @@ export function BarcodeScanPanel() {
         />
       ) : null}
 
-      {result && <section ref={resultRef} tabIndex={-1} className="scan-result" aria-label="Kết quả quét">
-          <div className="entry-actions"><LabelActions product={result.product} details/></div>
+      {result && (
+        <section ref={resultRef} tabIndex={-1} className="scan-result" aria-label="Kết quả quét">
+          <div className="entry-actions">
+            {comparison ? (
+              <Link
+                className="button"
+                href={comparisonUrl({
+                  ...comparison.pair,
+                  [comparison.side]: {
+                    barcode: result.product.barcode,
+                    version: result.product.version_id ?? null,
+                  },
+                })}
+              >
+                Dùng làm nhãn {comparison.side.toUpperCase()}
+              </Link>
+            ) : (
+              <LabelActions product={result.product} details />
+            )}
+          </div>
           <ProductSummary data={result} />
-        </section>}
+        </section>
+      )}
 
       <section className="scan-history">
-        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <History size={16} style={{ color: "var(--accent)" }} />
-          <h2 style={{ margin: 0 }}>Lịch sử quét</h2>
-        </div>
+        <h2>Lịch sử quét</h2>
         <ScanHistoryPanel refreshKey={historyVersion} />
       </section>
     </div>

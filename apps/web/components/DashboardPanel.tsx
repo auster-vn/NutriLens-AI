@@ -2,8 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowRight, ScanLine, TrendingUp, Shield, Zap } from "lucide-react";
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import { ChevronRight, ScanLine } from "lucide-react";
 import { apiFetch, toUserMessage } from "@/lib/api";
 import { WelcomePanel } from "./WelcomePanel";
 import { useAuth } from "./AuthProvider";
@@ -20,192 +19,215 @@ type Dashboard = {
   }>;
 };
 
-const colors: Record<string, string> = {
-  low:    "var(--good)",
-  medium: "var(--warn)",
-  high:   "var(--danger)",
-};
+const number = new Intl.NumberFormat("vi-VN");
+const date = new Intl.DateTimeFormat("vi-VN", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+const bands = [
+  { key: "low", range: "75–100" },
+  { key: "medium", range: "45–74" },
+  { key: "high", range: "Dưới 45" },
+];
+const savedLinks = [
+  { metric: "Pantry items", title: "Tủ đồ", href: "/pantry" },
+  { metric: "Favorites", title: "Yêu thích", href: "/favorites" },
+  { metric: "Meal plans", title: "Thực đơn", href: "/meal-planner" },
+];
 
-const riskLabels: Record<string, string> = {
-  low: "Thấp", medium: "Trung bình", high: "Cao"
-};
+function Overview({ data }: { data: Dashboard }) {
+  // The API returns lifetime totals but counts scores and warnings for at most 100 scans.
+  const metrics = new Map(data.metrics.map((item) => [item.label, item]));
+  const scans = metrics.get("Products scanned")?.value;
+  const average = metrics.get("Average score")?.value;
+  const expiring = Number(/^(\d+) expiring soon$/.exec(metrics.get("Pantry items")?.detail ?? "")?.[1]);
+  const scored = bands.reduce((count, band) => count + (data.risk_distribution[band.key] ?? 0), 0);
+  const recent =
+    scans == null ? "Các lượt quét gần đây" : `${number.format(Math.min(100, scans))} lượt quét gần nhất`;
+  return (
+    <div className="overview">
+      <div className="recent-labels">
+        <section aria-labelledby="recent-title">
+          <h2 id="recent-title">Nhãn vừa quét</h2>
+          {data.recent_scans.length ? (
+            <>
+              <div className="history-caption">
+                <span>{scans == null ? "Lịch sử quét" : `Tổng cộng ${number.format(scans)} lượt quét`}</span>
+                <span>Điểm / 100</span>
+              </div>
+              <ul className="label-history">
+                {data.recent_scans.map((scan, index) => (
+                  <li key={index}>
+                    <Link href={`/product/${scan.barcode}`}>
+                      <span>
+                        <strong>{scan.product_name || scan.barcode}</strong>
+                        {Number.isFinite(Date.parse(scan.created_at)) && (
+                          <time dateTime={scan.created_at}>{date.format(new Date(scan.created_at))}</time>
+                        )}
+                      </span>
+                      {scan.score == null ? (
+                        <small>Chưa chấm</small>
+                      ) : (
+                        <b>
+                          {scan.score}
+                          <span className="sr-only"> trên 100 điểm</span>
+                        </b>
+                      )}
+                      <ChevronRight size={17} aria-hidden />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p>
+              Bạn chưa quét sản phẩm nào. Quét mã vạch trên bao bì để xem thành phần và lưu nhãn đầu tiên.
+            </p>
+          )}
+        </section>
+        <section className="saved">
+          <h2>Đã lưu</h2>
+          <nav aria-label="Thực phẩm và thực đơn đã lưu">
+            {savedLinks.map(({ metric, title, href }) => {
+              const count = metrics.get(metric)?.value;
+              return (
+                <Link key={href} href={href}>
+                  <span>
+                    {title}
+                    {href === "/pantry" && expiring > 0 && (
+                      <small>{number.format(expiring)} món hết hạn trong 7 ngày tới</small>
+                    )}
+                  </span>
+                  <strong>{count == null ? "—" : number.format(count)}</strong>
+                  <ChevronRight size={17} aria-hidden />
+                </Link>
+              );
+            })}
+          </nav>
+        </section>
+      </div>
+      <div className="scan-stats">
+        <section>
+          <h2>Điểm dinh dưỡng</h2>
+          {scored > 0 ? (
+            <>
+              {average != null && (
+                <p className="average">
+                  <strong>{number.format(average)}</strong> / 100 <span>Trung bình tất cả lượt đã chấm</span>
+                </p>
+              )}
+              <p>
+                {scans != null && scored === Math.min(scans, 100)
+                  ? "Phân bố điểm của " + recent
+                  : `Có ${number.format(scored)} lượt được chấm điểm trong ${recent.toLocaleLowerCase("vi")}.`}
+              </p>
+              <dl className="score-bands" aria-label="Số lượt quét theo khoảng điểm">
+                {bands.map(({ key, range }) => {
+                  const count = data.risk_distribution[key];
+                  if (count == null) return null;
+                  return (
+                    <div key={key}>
+                      <dt>
+                        {range}
+                        <span className="sr-only"> điểm</span>
+                      </dt>
+                      <dd>
+                        <span className="score-track" aria-hidden>
+                          <span style={{ width: (count / scored) * 100 + "%" }} />
+                        </span>
+                        {number.format(count)}
+                        <span className="sr-only"> lượt</span>
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </>
+          ) : (
+            <p>Chưa có điểm cho các lượt quét gần đây.</p>
+          )}
+        </section>
+        <section>
+          <h2>Lưu ý trên nhãn</h2>
+          {data.top_warnings.length ? (
+            <>
+              <p>{recent}</p>
+              <ul className="label-warnings-list">
+                {data.top_warnings.map(({ warning, count }) => (
+                  <li key={warning}>
+                    {warning}
+                    <b>{number.format(count)} lần</b>
+                  </li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <p>Chưa ghi nhận cảnh báo trong các lượt quét gần đây.</p>
+          )}
+        </section>
+      </div>
+    </div>
+  );
+}
 
-function ScoreClass(score: number | null | undefined) {
-  if (score == null) return "medium";
-  if (score >= 75) return "good";
-  if (score < 45) return "bad";
-  return "medium";
+function PersonalOverview({ displayName }: { displayName: string }) {
+  const [data, setData] = useState<Dashboard | null>(null);
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const request = new AbortController();
+    void apiFetch<Dashboard>("/api/dashboard", { signal: request.signal })
+      .then(setData)
+      .catch((err) => {
+        if (!request.signal.aborted) setError(toUserMessage(err, "Không thể tải dữ liệu tổng quan."));
+      });
+    return () => request.abort();
+  }, [attempt]);
+  return (
+    <div className="page dashboard-page">
+      <header className="overview-header">
+        <h1>Chào lại, {displayName}</h1>
+        <div className="entry-actions">
+          <Link className="button" href="/scan">
+            <ScanLine size={18} aria-hidden />
+            Quét sản phẩm
+          </Link>
+          <Link className="reading-link" href="/chat">
+            Hỏi về dinh dưỡng
+          </Link>
+          <Link className="reading-link" href="/compare">
+            So sánh
+          </Link>
+        </div>
+      </header>
+      {error ? (
+        <div>
+          <p className="error" role="alert">
+            {error}
+          </p>
+          <button
+            className="button secondary"
+            onClick={() => {
+              setError("");
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Thử lại
+          </button>
+        </div>
+      ) : data ? (
+        <Overview data={data} />
+      ) : (
+        <p role="status">Đang tải lịch sử quét…</p>
+      )}
+    </div>
+  );
 }
 
 export function DashboardPanel() {
   const { user } = useAuth();
-  const [data, setData] = useState<Dashboard | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!user) return;
-    void apiFetch<Dashboard>("/api/dashboard")
-      .then(setData)
-      .catch((err) =>
-        setError(toUserMessage(err, "Không thể tải dữ liệu tổng quan."))
-      );
-  }, [user]);
-
-  if (!user) return <WelcomePanel />;
-
-  if (error)
-    return <p className="error" style={{ padding: 20 }}>{error}</p>;
-  if (!data)
-    return <div className="loading-state">Đang tính toán thông tin dinh dưỡng…</div>;
-
-  const riskData = Object.entries(data.risk_distribution).map(([name, value]) => ({ name, value }));
-
-  return (
-    <div className="page dashboard-page">
-      {/* Header */}
-      <div className="header">
-        <div>
-          <p className="eyebrow">Thông tin dinh dưỡng cá nhân</p>
-          <h1>Chào lại, {user.display_name}</h1>
-        </div>
-        <div className="entry-actions">
-        <Link className="button" href="/scan">
-          <ScanLine size={16} />
-          Quét sản phẩm
-        </Link>
-        <Link className="button secondary" href="/chat">Hỏi về dinh dưỡng</Link>
-        <Link className="button secondary" href="/compare">So sánh</Link>
-        </div>
-      </div>
-
-      {/* Metrics */}
-      <section className="metric-grid">
-        {data.metrics.map((metric) => (
-          <article className="metric" key={metric.label}>
-            <span>{metric.label}</span>
-            <strong>{metric.value}</strong>
-            <small>{metric.detail}</small>
-          </article>
-        ))}
-      </section>
-
-      {/* Charts row */}
-      <section className="dashboard-grid">
-        <div className="card">
-          <div className="section-heading" style={{ marginBottom: 16 }}>
-            <div>
-              <p className="eyebrow">Phân bố rủi ro</p>
-              <h2 style={{ marginBottom: 0 }}>Sản phẩm đã quét</h2>
-            </div>
-          </div>
-
-          {riskData.some((item) => item.value > 0) ? (
-            <>
-              <ResponsiveContainer width="100%" height={220}>
-                <PieChart>
-                  <Pie
-                    data={riskData}
-                    dataKey="value"
-                    nameKey="name"
-                    innerRadius={60}
-                    outerRadius={90}
-                    paddingAngle={3}
-                    strokeWidth={0}
-                  >
-                    {riskData.map((item) => (
-                      <Cell key={item.name} fill={colors[item.name]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    itemStyle={{ color: "var(--ink)" }}
-                    formatter={(value, name) => [value, riskLabels[name as string] ?? name]}
-                    contentStyle={{
-                      background: "var(--panel-solid)",
-                      color: "var(--ink)",
-                      border: "1px solid var(--line-solid)",
-                      borderRadius: "var(--r)",
-                      fontSize: 13,
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="legend">
-                {riskData.map((item) => (
-                  <span key={item.name}>
-                    <i style={{ background: colors[item.name] }} />
-                    {riskLabels[item.name] ?? item.name}&nbsp;
-                    <strong style={{ color: "var(--ink)" }}>{item.value}</strong>
-                  </span>
-                ))}
-              </div>
-            </>
-          ) : (
-            <div className="empty-state" style={{ minHeight: 200 }}>
-              <TrendingUp size={32} strokeWidth={1.5} style={{ marginBottom: 8, opacity: 0.4 }} />
-              <p>Quét sản phẩm để xây dựng hồ sơ rủi ro.</p>
-            </div>
-          )}
-        </div>
-
-        <div className="card">
-          <p className="eyebrow">Tín hiệu lặp lại</p>
-          <h2>Cảnh báo hàng đầu</h2>
-          {data.top_warnings.length ? (
-            <ul className="rank-list">
-              {data.top_warnings.map((item) => (
-                <li key={item.warning}>
-                  <span style={{ color: "var(--ink-2)", fontSize: 13 }}>{item.warning}</span>
-                  <b>{item.count}</b>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <div className="empty-state" style={{ minHeight: 120 }}>
-              <Shield size={28} strokeWidth={1.5} style={{ marginBottom: 8, opacity: 0.4 }} />
-              <p>Chưa có mẫu cảnh báo nào.</p>
-            </div>
-          )}
-        </div>
-      </section>
-
-      {/* Recent scans */}
-      <section className="card">
-        <div className="section-heading" style={{ marginBottom: 12 }}>
-          <div>
-            <p className="eyebrow">Hoạt động gần đây</p>
-            <h2 style={{ marginBottom: 0 }}>Lần quét mới nhất</h2>
-          </div>
-          <Link href="/scan">
-            Xem máy quét <ArrowRight size={14} />
-          </Link>
-        </div>
-
-        {data.recent_scans.length ? (
-          <div className="activity-table">
-            {data.recent_scans.map((scan) => (
-              <Link
-                href={`/product/${scan.barcode}`}
-                key={`${scan.barcode}-${scan.created_at}`}
-              >
-                <span>
-                  <b>{scan.product_name ?? scan.barcode}</b>
-                  <small>{new Date(scan.created_at).toLocaleString("vi-VN")}</small>
-                </span>
-                <strong
-                  className={`score-text score-${ScoreClass(scan.score)}`}
-                >
-                  {scan.score ?? "–"}
-                </strong>
-              </Link>
-            ))}
-          </div>
-        ) : (
-          <div className="empty-state" style={{ minHeight: 100 }}>
-            <Zap size={28} strokeWidth={1.5} style={{ marginBottom: 8, opacity: 0.4 }} />
-            <p>Các lần quét gần đây sẽ hiển thị ở đây.</p>
-          </div>
-        )}
-      </section>
-    </div>
-  );
+  return user ? <PersonalOverview key={user.id} displayName={user.display_name} /> : <WelcomePanel />;
 }

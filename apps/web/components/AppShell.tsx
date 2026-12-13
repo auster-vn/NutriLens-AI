@@ -163,7 +163,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {loading && protectedRoute ? <WorkspaceSkeleton /> : null}
 
         {!loading && protectedRoute && !user ? (
-          <section className="auth-gate animate-fade-in">
+          <section className="auth-gate">
             <User size={32} strokeWidth={1.5} />
             <h1>Đăng nhập để tiếp tục</h1>
             <p className="muted">Dữ liệu dinh dưỡng cá nhân được lưu trữ theo từng tài khoản.</p>

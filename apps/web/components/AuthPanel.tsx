@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { FlaskConical, LogIn, UserPlus, Leaf, ShieldCheck, Zap } from "lucide-react";
+
 import { useAuth } from "./AuthProvider";
 import { toUserMessage } from "@/lib/api";
 
@@ -22,7 +22,11 @@ export function AuthPanel() {
     try {
       if (mode === "login") await login({ email, password });
       else await register({ email, password, display_name: displayName });
-      router.push("/");
+      const query = new URLSearchParams(window.location.search);
+      const code = query.get("barcode"),
+        version = query.get("version");
+      const suffix = version && /^[a-f0-9]{64}$/.test(version) ? "?version=" + version : "";
+      router.replace(code && /^\d{8,14}$/.test(code) ? "/product/" + code + suffix : "/");
     } catch (err) {
       setError(toUserMessage(err, "Không thể xác thực. Vui lòng thử lại."));
     } finally {
@@ -44,62 +48,38 @@ export function AuthPanel() {
   }
 
   return (
-    <div className="auth-layout animate-fade-in">
-      {/* Left – intro */}
-      <section className="auth-intro">
-        <p className="eyebrow">Không gian làm việc dinh dưỡng cá nhân</p>
-        <h1>Góc dinh dưỡng của riêng bạn.</h1>
-
-        <div style={{ display: "grid", gap: 14, maxWidth: 440 }}>
-          {[
-            { icon: ShieldCheck, label: "Lưu lịch sử quét trong tài khoản cá nhân" },
-            { icon: Leaf, label: "Phân tích thành phần dinh dưỡng thực phẩm" },
-            { icon: Zap,  label: "Hỏi trợ lý dinh dưỡng và xem nguồn trích dẫn" },
-          ].map(({ icon: Icon, label }) => (
-            <div key={label} style={{ display: "flex", alignItems: "center", gap: 12 }}>
-              <div style={{
-                width: 36, height: 36, borderRadius: "var(--r)",
-                background: "var(--accent-soft)",
-                display: "grid", placeItems: "center",
-                color: "var(--accent)", flexShrink: 0,
-              }}>
-                <Icon size={17} />
-              </div>
-              <span style={{ fontSize: 14, fontWeight: 500, color: "var(--ink-2)" }}>{label}</span>
-            </div>
+    <div className="auth-layout">
+      <h1>{mode === "login" ? "Đăng nhập" : "Tạo tài khoản"}</h1>
+      <p>Lưu nhãn đã quét, theo dõi hạn dùng và xem lại sản phẩm yêu thích.</p>
+      <form
+        className="auth-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!loading) void submit();
+        }}
+      >
+        <div className="segmented" role="group" aria-label="Chế độ tài khoản">
+          {(["login", "register"] as const).map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              className={mode === choice ? "active" : ""}
+              aria-pressed={mode === choice}
+              disabled={loading}
+              onClick={() => {
+                setMode(choice);
+                setError(null);
+              }}
+            >
+              {choice === "login" ? "Đăng nhập" : "Tạo tài khoản"}
+            </button>
           ))}
         </div>
-
-      </section>
-
-      {/* Right – form */}
-      <section className="auth-form">
-        <div>
-          <p className="eyebrow" style={{ marginBottom: 4 }}>Bắt đầu ngay</p>
-          <p className="auth-form-title">
-            {mode === "login" ? "Đăng nhập tài khoản" : "Tạo tài khoản mới"}
-          </p>
-        </div>
-
-        <div className="segmented" aria-label="Chế độ xác thực">
-          <button
-            className={mode === "login" ? "active" : ""}
-            onClick={() => setMode("login")}
-          >
-            Đăng nhập
-          </button>
-          <button
-            className={mode === "register" ? "active" : ""}
-            onClick={() => setMode("register")}
-          >
-            Tạo tài khoản
-          </button>
-        </div>
-
         {mode === "register" ? (
           <label className="field">
             <span>Tên hiển thị</span>
             <input
+              required
               autoComplete="name"
               placeholder="Nguyễn Văn A"
               value={displayName}
@@ -111,6 +91,7 @@ export function AuthPanel() {
         <label className="field">
           <span>Email</span>
           <input
+            required
             type="email"
             autoComplete="email"
             placeholder="you@example.com"
@@ -122,6 +103,8 @@ export function AuthPanel() {
         <label className="field">
           <span>Mật khẩu</span>
           <input
+            required
+            minLength={8}
             type="password"
             autoComplete={mode === "login" ? "current-password" : "new-password"}
             placeholder={mode === "login" ? "••••••••" : "Ít nhất 8 ký tự"}
@@ -130,26 +113,16 @@ export function AuthPanel() {
           />
         </label>
 
-        <button
-          className="button"
-          onClick={submit}
-          disabled={loading || !email || password.length < 8}
-          style={{ minHeight: 44 }}
-        >
-          {mode === "login" ? <LogIn size={16} /> : <UserPlus size={16} />}
+        <button className="button" type="submit" disabled={loading || !email || password.length < 8}>
           {loading ? "Đang xử lý…" : mode === "login" ? "Đăng nhập" : "Tạo tài khoản"}
         </button>
 
-        <div className="auth-divider"><span>hoặc</span></div>
+        <div className="auth-divider">
+          <span>hoặc</span>
+        </div>
 
-        <button
-          className="button secondary"
-          onClick={demo}
-          disabled={loading}
-          style={{ minHeight: 44 }}
-        >
-          <FlaskConical size={16} />
-          Mở demo portfolio
+        <button className="button secondary" type="button" onClick={demo} disabled={loading}>
+          Mở tài khoản mẫu
         </button>
 
         {error ? (
@@ -157,7 +130,8 @@ export function AuthPanel() {
             {error}
           </p>
         ) : null}
-      </section>
+        <small>Tài khoản mẫu dùng chung. Hãy dùng tài khoản riêng để lưu thông tin cá nhân.</small>
+      </form>
     </div>
   );
 }

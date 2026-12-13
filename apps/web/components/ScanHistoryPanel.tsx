@@ -1,11 +1,9 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
-import { useEffect, useState } from "react";
 import { RefreshCw } from "lucide-react";
-import { apiFetch } from "@/lib/api";
 import { useAuth } from "./AuthProvider";
+import { SavedLabel, useSavedLabels } from "./SavedLabels";
 
 type ScanHistoryItem = {
   id: string;
@@ -17,57 +15,50 @@ type ScanHistoryItem = {
   image_url?: string | null;
 };
 
-export function ScanHistoryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
-  const { user } = useAuth();
-  const [items, setItems] = useState<ScanHistoryItem[]>([]);
-
-  async function load() {
-    setItems(await apiFetch<ScanHistoryItem[]>("/api/scan/history"));
-  }
-
-  useEffect(() => {
-    if (!user) return;
-    // Initial client-side fetch for recent scans.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    void load().catch(() => undefined);
-  }, [refreshKey, user]);
-
-  if (!user) {
-    return (
-      <p className="history-login">
-        <Link href="/auth">Đăng nhập</Link> để lưu và xem lại các sản phẩm bạn đã quét.
-      </p>
-    );
-  }
-
+function History({ refreshKey }: { refreshKey: number }) {
+  const { items, error, loading, reload } = useSavedLabels<ScanHistoryItem>("/api/scan/history", refreshKey);
   return (
     <section>
-      <div className="toolbar" style={{ justifyContent: "space-between" }}>
-        <button className="button secondary" onClick={load}>
-          <RefreshCw size={16} />
-          Làm mới
-        </button>
-      </div>
-      <ul className="list">
-        {items.map((item) => (
-          <li key={item.id}>
-            <Link className="product-cell" href={`/product/${item.barcode}`}>
-              {item.image_url ? (
-                <Image src={item.image_url} alt={item.product_name ?? item.barcode} width={42} height={42} />
-              ) : (
-                <div className="thumb-placeholder" />
-              )}
-              <span>
-                <strong>{item.product_name ?? item.barcode}</strong>
-                <span className="muted">
-                  {item.brand ?? item.barcode} · Điểm {item.score ?? "chưa có"}
-                </span>
-              </span>
-            </Link>
-          </li>
-        ))}
-        {!items.length ? <li className="muted">Sản phẩm sẽ xuất hiện ở đây sau lần quét đầu tiên.</li> : null}
-      </ul>
+      <button className="button secondary" disabled={loading} onClick={reload}>
+        <RefreshCw size={16} aria-hidden />
+        Làm mới
+      </button>
+      {loading && <p role="status">Đang tải lịch sử…</p>}
+      {error && (
+        <p className="error" role="alert">
+          {error}
+        </p>
+      )}
+      {items?.length === 0 && <p>Sản phẩm sẽ xuất hiện ở đây sau lần quét đầu tiên.</p>}
+      {!!items?.length && (
+        <ul className="inventory-list history">
+          {items.map((item) => (
+            <li key={item.id}>
+              <SavedLabel item={item}>
+                <small>
+                  {new Date(item.created_at).toLocaleString("vi-VN")} ·{" "}
+                  {item.score == null ? "Chưa chấm" : `${item.score}/100 điểm`}
+                </small>
+              </SavedLabel>
+              <Link className="reading-link" href={`/compare?barcode=${item.barcode}`}>
+                So sánh
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
     </section>
+  );
+}
+
+export function ScanHistoryPanel({ refreshKey = 0 }: { refreshKey?: number }) {
+  const { user, loading } = useAuth();
+  if (loading) return <p role="status">Đang kiểm tra tài khoản…</p>;
+  return user ? (
+    <History key={user.id} refreshKey={refreshKey} />
+  ) : (
+    <p className="history-login">
+      <Link href="/auth">Đăng nhập</Link> để lưu và xem lại các sản phẩm bạn đã quét.
+    </p>
   );
 }
