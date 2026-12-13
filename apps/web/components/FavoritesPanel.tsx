@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { ScanLine } from "lucide-react";
 import type { Product } from "@/lib/api";
 import { RemoveLabel, SavedLabel, useSavedLabels } from "./SavedLabels";
 
@@ -14,7 +13,6 @@ export function FavoritesPanel() {
       <header className="inventory-heading">
         <h1>Sản phẩm yêu thích</h1>
         <Link className="button" href="/scan">
-          <ScanLine size={16} aria-hidden />
           Quét sản phẩm
         </Link>
       </header>

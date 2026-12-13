@@ -2,7 +2,7 @@
 
 import { ResultHeading } from "./ResultHeading";
 import { useState } from "react";
-import { AlertTriangle, PackageSearch, Target } from "lucide-react";
+import { AlertTriangle } from "lucide-react";
 import { apiFetch, toUserMessage, type TdeeResult, type UserProfile } from "@/lib/api";
 
 import { goals, diets } from "@/lib/preferences";
@@ -211,11 +211,9 @@ export function MealPlannerPanel() {
         </label>
         <div className="toolbar">
           <button className="button secondary" onClick={() => void importTdeeTarget()}>
-            <Target size={16} />
             Dùng mục tiêu từ hồ sơ
           </button>
           <button className="button secondary" onClick={() => void importPantry()}>
-            <PackageSearch size={16} />
             Dùng nguyên liệu trong tủ
           </button>
           <button className="button" onClick={() => void generate()} disabled={!!loading}>

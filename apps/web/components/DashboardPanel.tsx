@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ChevronRight, ScanLine } from "lucide-react";
 import { apiFetch, toUserMessage } from "@/lib/api";
 import { WelcomePanel } from "./WelcomePanel";
 import { useAuth } from "./AuthProvider";
@@ -76,7 +75,6 @@ function Overview({ data }: { data: Dashboard }) {
                           <span className="sr-only"> trên 100 điểm</span>
                         </b>
                       )}
-                      <ChevronRight size={17} aria-hidden />
                     </Link>
                   </li>
                 ))}
@@ -102,7 +100,6 @@ function Overview({ data }: { data: Dashboard }) {
                     )}
                   </span>
                   <strong>{count == null ? "—" : number.format(count)}</strong>
-                  <ChevronRight size={17} aria-hidden />
                 </Link>
               );
             })}
@@ -192,7 +189,6 @@ function PersonalOverview({ displayName }: { displayName: string }) {
         <h1>Chào lại, {displayName}</h1>
         <div className="entry-actions">
           <Link className="button" href="/scan">
-            <ScanLine size={18} aria-hidden />
             Quét sản phẩm
           </Link>
           <Link className="reading-link" href="/chat">

@@ -1,6 +1,5 @@
 import Image from "next/image";
 import Link from "next/link";
-import { GitCompare, MessageSquare } from "lucide-react";
 import type { Product, ProductWithScore } from "@/lib/api";
 import { labelSource, allergenList } from "@/lib/label";
 
@@ -22,11 +21,9 @@ export function LabelActions({ product, details = false }: { product: Product; d
   return (
     <>
       <Link className="button" href={`/chat?${query}`}>
-        <MessageSquare size={16} aria-hidden />
         Hỏi về nhãn này
       </Link>
       <Link className="button secondary" href={`/compare?${query}`}>
-        <GitCompare size={16} aria-hidden />
         So sánh
       </Link>
       {details && (

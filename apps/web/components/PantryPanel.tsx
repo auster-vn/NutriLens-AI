@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { RefreshCw } from "lucide-react";
 import { apiFetch, toUserMessage } from "@/lib/api";
 import { RemoveLabel, SavedLabel, useSavedLabels } from "./SavedLabels";
 
@@ -65,7 +64,6 @@ export function PantryPanel() {
       <header className="inventory-heading">
         <h1>Tủ đồ của tôi</h1>
         <button className="button secondary" disabled={loading || adding} onClick={reload}>
-          <RefreshCw size={16} aria-hidden />
           Làm mới
         </button>
       </header>

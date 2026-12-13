@@ -7,6 +7,6 @@ export function applyTheme(value: string | null | undefined) {
     : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
   document.documentElement.dataset.theme = theme;
   for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
-    meta.content = theme === "dark" ? "#242321" : "#faf8f4";
+    meta.content = theme === "dark" ? "#262624" : "#faf9f5";
   }
 }

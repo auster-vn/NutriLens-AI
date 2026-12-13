@@ -1,5 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="24" fill="#a55034"/>
-  <path d="M34 78c20-2 35-17 39-40 15 12 23 31 16 48-8 18-31 25-55 10 10-1 22-6 31-16-12 5-23 5-31-2z" fill="#fff"/>
-  <circle cx="86" cy="38" r="10" fill="#ead0ac"/>
+  <rect width="128" height="128" rx="25" fill="#b34f32"/>
+  <g transform="translate(16 16) scale(2)" fill="#faf9f5">
+    <path id="grain" d="M24 19Q15 10 24 1Q32 11 24 19Z"/>
+    <use href="#grain" transform="rotate(36 24 24)"/>
+    <use href="#grain" transform="rotate(72 24 24)"/>
+    <use href="#grain" transform="rotate(108 24 24)"/>
+    <use href="#grain" transform="rotate(144 24 24)"/>
+    <use href="#grain" transform="rotate(180 24 24)"/>
+    <use href="#grain" transform="rotate(216 24 24)"/>
+    <use href="#grain" transform="rotate(252 24 24)"/>
+    <use href="#grain" transform="rotate(288 24 24)"/>
+    <use href="#grain" transform="rotate(324 24 24)"/>
+  </g>
 </svg>

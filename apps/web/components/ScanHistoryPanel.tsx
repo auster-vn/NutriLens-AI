@@ -1,7 +1,6 @@
 "use client";
 
 import Link from "next/link";
-import { RefreshCw } from "lucide-react";
 import { useAuth } from "./AuthProvider";
 import { SavedLabel, useSavedLabels } from "./SavedLabels";
 
@@ -20,7 +19,6 @@ function History({ refreshKey }: { refreshKey: number }) {
   return (
     <section>
       <button className="button secondary" disabled={loading} onClick={reload}>
-        <RefreshCw size={16} aria-hidden />
         Làm mới
       </button>
       {loading && <p role="status">Đang tải lịch sử…</p>}

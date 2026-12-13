@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 
-import { Search, Video, VideoOff, ScanBarcode, ImageUp } from "lucide-react";
+import { Video, VideoOff, ImageUp } from "lucide-react";
 
 import { ApiError, apiFetch, toUserMessage, type ProductWithScore } from "@/lib/api";
 import { comparisonUrl, readComparison, type Comparison, type Side } from "@/lib/comparison";
@@ -184,7 +184,6 @@ export function BarcodeScanPanel() {
       </header>
       <div className="scan-methods">
         <section className="optical-scan">
-          <ScanBarcode size={54} strokeWidth={1.4} aria-hidden />
           <h2>Camera hoặc ảnh</h2>
           <p>Đưa mã vạch vào khung hình hoặc chọn ảnh rõ nét của mã.</p>
           <div className="camera-feed" hidden={!scanning}>
@@ -250,7 +249,6 @@ export function BarcodeScanPanel() {
           </label>
 
           <button className="button" type="submit" disabled={!barcode.trim() || loading || decodingImage}>
-            <Search size={16} />
             {loading ? "Đang tìm…" : "Tra cứu"}
           </button>
         </form>

@@ -1,12 +1,11 @@
 "use client";
 
-import { Moon, Sun } from "lucide-react";
 import { useSyncExternalStore } from "react";
 import { applyTheme, themeKey, type Theme } from "@/lib/theme";
 
 const choices = [
-  { value: "light", label: "Sáng", icon: Sun },
-  { value: "dark", label: "Tối", icon: Moon },
+  { value: "light", label: "Sáng" },
+  { value: "dark", label: "Tối" },
 ] as const;
 
 function subscribe(notify: () => void) {
@@ -26,17 +25,27 @@ function subscribe(notify: () => void) {
 
 function selectTheme(value: Theme) {
   applyTheme(value);
-  try { localStorage.setItem(themeKey, value); } catch { /* Session-only preference */ }
+  try {
+    localStorage.setItem(themeKey, value);
+  } catch {
+    /* Session-only preference */
+  }
   window.dispatchEvent(new Event("nutrilens-theme-change"));
 }
 
 export function ThemePicker() {
-  const theme = useSyncExternalStore(subscribe, () => document.documentElement.dataset.theme ?? "light", () => "light");
-  return <div className="theme-picker" role="group" aria-label="Giao diện">
-    {choices.map(({ value, label, icon: Icon }) => (
-      <button type="button" key={value} title={label} aria-label={label} aria-pressed={theme === value} onClick={() => selectTheme(value)}>
-        <Icon size={16} aria-hidden="true" />
-      </button>
-    ))}
-  </div>;
+  const theme = useSyncExternalStore(
+    subscribe,
+    () => document.documentElement.dataset.theme ?? "light",
+    () => "light",
+  );
+  return (
+    <div className="theme-picker" role="group" aria-label="Giao diện">
+      {choices.map(({ value, label }) => (
+        <button type="button" key={value} aria-pressed={theme === value} onClick={() => selectTheme(value)}>
+          {label}
+        </button>
+      ))}
+    </div>
+  );
 }

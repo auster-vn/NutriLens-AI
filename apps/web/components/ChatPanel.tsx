@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, Barcode, X } from "lucide-react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { ArrowUp, ScanLine, X } from "lucide-react";
 import { apiFetch, toUserMessage } from "@/lib/api";
 import { Answer, type ChatResult } from "./Answer";
 
@@ -19,7 +19,17 @@ const labelQuestions = [
 ];
 type Turn = { asked: string; result: ChatResult };
 
-export function ChatPanel() {
+function GrainMark() {
+  return (
+    <svg className="grain-mark" viewBox="0 0 48 48" fill="currentColor" aria-hidden="true">
+      {Array.from({ length: 10 }, (_, i) => (
+        <path key={i} transform={`rotate(${i * 36} 24 24)`} d="M24 19Q15 10 24 1Q32 11 24 19Z" />
+      ))}
+    </svg>
+  );
+}
+
+export function ChatPanel({ welcome }: { welcome?: ReactNode }) {
   const [question, setQuestion] = useState("");
   const [barcode, setBarcode] = useState("");
   const [version, setVersion] = useState<string | null>(null);
@@ -60,7 +70,7 @@ export function ChatPanel() {
     }
   }, []);
   useEffect(() => {
-    if (initialized.current) return;
+    if (welcome || initialized.current) return;
     initialized.current = true;
     const params = new URLSearchParams(window.location.search);
     const linked = params.get("barcode");
@@ -71,7 +81,7 @@ export function ChatPanel() {
       setVersion(params.get("version"));
       setShowBarcode(true);
     } else if (food) void send(food, "", null);
-  }, [send]);
+  }, [send, welcome]);
   useEffect(() => {
     const block = latest.current;
     if (block && (turns.length > 1 || block.getBoundingClientRect().top < 68))
@@ -89,17 +99,32 @@ export function ChatPanel() {
   function ask() {
     void send(question.trim(), code, version);
   }
+  function reset() {
+    setTurns([]);
+    setQuestion("");
+    setError("");
+    input.current?.focus({ preventScroll: true });
+    window.scrollTo(0, 0);
+  }
   return (
     <div className={started ? "page chat-page has-messages" : "page chat-page"}>
       <header className="chat-heading">
-        <h1>{started ? "Tra cứu dinh dưỡng" : code ? "Hỏi về nhãn sản phẩm" : "Hỏi về dinh dưỡng"}</h1>
-        {!started && (
-          <p>
-            {code
-              ? "Bạn có thể hỏi về từng chất hoặc xem tất cả số liệu trên nhãn."
-              : "Nhập tên món và lượng bạn ăn. Với thực phẩm đóng gói, hãy thêm mã vạch để tra đúng nhãn."}
-          </p>
+        <h1>
+          {!started && <GrainMark />}
+          {started
+            ? "Tra cứu dinh dưỡng"
+            : code
+              ? "Hỏi về nhãn sản phẩm"
+              : welcome
+                ? "Hôm nay bạn ăn gì?"
+                : "Hỏi về dinh dưỡng"}
+        </h1>
+        {started && welcome && (
+          <button type="button" className="reset-chat" disabled={!!pending} onClick={reset}>
+            Tra cứu mới
+          </button>
         )}
+        {!started && code && <p>Bạn có thể hỏi về từng chất hoặc xem tất cả số liệu trên nhãn.</p>}
       </header>
       <section className="chat-thread" role="log" aria-label="Câu hỏi và kết quả" aria-live="polite">
         {turns.map((turn, i) => (
@@ -125,7 +150,6 @@ export function ChatPanel() {
         >
           {showBarcode && (
             <div className="attached-code">
-              <Barcode size={20} aria-hidden />
               <label>
                 Mã vạch{version && <small>Bản {version.slice(0, 8)}</small>}
                 <input
@@ -161,21 +185,30 @@ export function ChatPanel() {
                 ? "Sản phẩm này có bao nhiêu đường?"
                 : started
                   ? "Nhập câu hỏi mới kèm tên món…"
-                  : "Bạn muốn biết gì về món ăn?"
+                  : "Hỏi về món ăn, khẩu phần hoặc thành phần dinh dưỡng…"
             }
             onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) {
+              if (e.key !== "Enter" || e.shiftKey || e.nativeEvent.isComposing) return;
+              if (e.ctrlKey || e.metaKey || window.matchMedia("(pointer: fine)").matches) {
                 e.preventDefault();
                 ask();
               }
             }}
           />
           <div className="composer-actions">
-            {showBarcode ? (
+            {welcome ? (
+              <>
+                <Link href="/scan">
+                  <ScanLine size={18} aria-hidden />
+                  Quét mã vạch
+                </Link>
+                <Link href="/compare">So sánh nhãn</Link>
+              </>
+            ) : showBarcode ? (
               <Link href="/scan">Quét mã khác</Link>
             ) : (
               <button type="button" className="context-toggle" onClick={toggleCode} disabled={!!pending}>
-                <Barcode size={19} aria-hidden />
+                <ScanLine size={18} aria-hidden />
                 Thêm mã vạch
               </button>
             )}
@@ -194,7 +227,7 @@ export function ChatPanel() {
             {error}
           </p>
         )}
-        {!started && !question && (
+        {!started && !welcome && !question && (
           <div className="chat-suggestions">
             {(code ? labelQuestions : Array.from(topics.values()).slice(1)).map((q) => (
               <button key={q} onClick={() => void send(q, code, version)}>
@@ -204,6 +237,7 @@ export function ChatPanel() {
           </div>
         )}
       </div>
+      {!started && welcome}
     </div>
   );
 }

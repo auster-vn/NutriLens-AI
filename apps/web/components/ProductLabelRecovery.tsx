@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, FileText, ImageUp, LoaderCircle } from "lucide-react";
+import { AlertTriangle, ImageUp, LoaderCircle } from "lucide-react";
 import { draftKey, readDraft, type LabelDraft } from "@/lib/label-draft";
 import { useAuth } from "./AuthProvider";
 import { ApiError, apiFetch, toUserMessage, type LabelExtraction, type Product } from "@/lib/api";
@@ -259,12 +259,9 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
   return (
     <section className="card label-recovery">
       <div className="label-recovery-heading">
-        <div className="label-recovery-icon"><FileText size={20} /></div>
-        <div>
-          <p className="eyebrow">Bổ sung dữ liệu sản phẩm</p>
-          <h2>Đọc thành phần từ nhãn bao bì</h2>
-          <p className="muted">Chụp thẳng, đủ sáng và lấy trọn bảng thành phần hoặc dinh dưỡng.</p>
-        </div>
+        <p className="eyebrow">Bổ sung dữ liệu sản phẩm</p>
+        <h2>Đọc thành phần từ nhãn bao bì</h2>
+        <p className="muted">Chụp thẳng, đủ sáng và lấy trọn bảng thành phần hoặc dinh dưỡng.</p>
       </div>
 
       <input
@@ -356,7 +353,7 @@ export function ProductLabelRecovery({ barcode, onConfirmed }: Props) {
           <label><input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} /> Cho phép dùng dữ liệu nhãn đã duyệt để đánh giá OCR.</label>
           <p className="muted">Bạn có thể dùng nhãn ngay trong phiên này. Người duyệt sẽ đối chiếu trước khi chia sẻ với mọi người.</p>
           <button className="button" type="button" onClick={() => void confirm()} disabled={confirming}>
-            {confirming ? <LoaderCircle className="spin" size={16} /> : <Check size={16} />}
+            {confirming && <LoaderCircle className="spin" size={16} />}
             {confirming ? "Đang lưu…" : "Xác nhận dữ liệu sản phẩm"}
           </button>
         </div>

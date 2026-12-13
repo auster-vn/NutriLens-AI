@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useAuth } from "./AuthProvider";
 import { useEffect, useState } from "react";
 
-import { Heart, PackagePlus, CheckCircle } from "lucide-react";
 import { apiFetch, toUserMessage, type ProductWithScore } from "@/lib/api";
 import { LabelActions, ProductSummary } from "./ProductSummary";
 
@@ -104,7 +103,6 @@ export function ProductDetailPanel({ barcode, version }: { barcode: string; vers
       )}
       {flash && (
         <div role="status" className="saved-notice">
-          <CheckCircle size={16} aria-hidden />
           {flash}
         </div>
       )}
@@ -114,11 +112,9 @@ export function ProductDetailPanel({ barcode, version }: { barcode: string; vers
           {user ? (
             <>
               <button className="button secondary" onClick={addToPantry} disabled={!!saving}>
-                <PackagePlus size={15} aria-hidden />
                 {saving === "pantry" ? "Đang thêm…" : "Thêm vào tủ đồ"}
               </button>
               <button className="button secondary" onClick={addFavorite} disabled={!!saving}>
-                <Heart size={15} aria-hidden />
                 {saving === "favorite" ? "Đang lưu…" : "Lưu yêu thích"}
               </button>
             </>
